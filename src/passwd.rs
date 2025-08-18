@@ -5,6 +5,7 @@
  */
 
 mod common;
+mod utconfig;
 
 fn main() {
     println!("Hello, world!");
