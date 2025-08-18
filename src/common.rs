@@ -190,3 +190,136 @@ impl From<lu_status> for i32 {
         status as i32
     }
 }
+
+#[derive(Copy, Clone)]
+#[repr(C)]
+pub struct lu_error {
+    pub code: lu_status,
+    pub string: *mut libc::c_char,
+}
+#[derive(Copy, Clone)]
+#[repr(C)]
+pub struct lu_prompt {
+    pub key: *const libc::c_char,
+    pub prompt: *const libc::c_char,
+    pub domain: *const libc::c_char,
+    pub visible: gboolean,
+    pub default_value: *const libc::c_char,
+    pub value: *mut libc::c_char,
+    pub free_value: Option<unsafe extern "C" fn(*mut libc::c_void) -> ()>,
+}
+
+pub type lu_prompt_fn = fn(
+    prompts: *mut lu_prompt,      // Pointer to LuPrompt
+    count: i32,                   // Integer count
+    callback_data: *mut c_void,   // Pointer to callback data (could be any type)
+    error: *mut Option<lu_error>, // Double pointer to Option<LuError>
+) -> bool; // Return type is boolean (equivalent to gboolean)
+
+#[repr(C)]
+#[derive(Debug, Clone)]
+pub struct lu_context {
+    pub scache: *mut lu_string_cache,
+    pub auth_name: *mut libc::c_char,
+    pub auth_type: lu_entity_type,
+    pub config: gpointer,
+    pub prompter: lu_prompt_fn,
+    pub prompter_data: gpointer,
+    pub module_names: *mut GValueArray,
+    pub create_module_names: *mut GValueArray,
+    pub modules: *mut GTree,
+}
+unsafe impl Send for lu_context {}
+unsafe impl Sync for lu_context {}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct _GTreeNode {
+    pub key: gpointer,
+    pub value: gpointer,
+    pub left: *mut _GTreeNode,
+    pub right: *mut _GTreeNode,
+    pub balance: gint8,
+    pub left_child: guint8,
+    pub right_child: guint8,
+}
+type gconstpointer = *const c_void;
+type GTreeNode = _GTreeNode;
+type GCompareDataFunc =
+    Option<unsafe extern "C" fn(a: gconstpointer, b: gconstpointer, user_data: gpointer) -> gint>;
+type GDestroyNotify = Option<unsafe extern "C" fn(data: gpointer)>;
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct _GTree {
+    pub root: *mut GTreeNode,
+    pub key_compare: GCompareDataFunc,
+    pub key_destroy_func: GDestroyNotify,
+    pub value_destroy_func: GDestroyNotify,
+    pub key_compare_data: gpointer,
+    pub nnodes: guint,
+    pub ref_count: gint,
+}
+
+type GTree = _GTree;
+
+// Struct definition for GArray
+#[repr(C)]
+#[derive(Debug)]
+pub struct _GArray {
+    pub data: *mut gchar, // Pointer to a character array (gchar* in C)
+    pub len: guint,       // Length of the array (guint in C)
+}
+
+type GArray = _GArray;
+
+type LU_STRING_CACHE_FUNC = fn(arg1: *mut lu_string_cache, arg2: *const c_char) -> *mut c_char;
+type LU_STRING_FREE = fn(arg1: *mut lu_string_cache);
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct lu_string_cache {
+    pub tree: *mut GTree,
+    //    pub cache: Option<
+    //        unsafe extern "C" fn(arg1: *mut lu_string_cache, arg2: *const c_char) -> *mut c_char,
+    //   >,
+    pub cache: LU_STRING_CACHE_FUNC,
+    pub free: Option<LU_STRING_FREE>,
+}
+
+// The lu_ent struct
+#[repr(C)]
+#[derive(Debug)]
+pub struct lu_ent {
+    pub magic: u32,                  // u_int32_t magic;
+    pub entity_type: lu_entity_type, // enum lu_entity_type type;
+    pub cache: *mut lu_string_cache, // *mut lu_string_cache cache;
+    pub current: *mut GArray,        // *mut GArray current;
+    pub pending: *mut GArray,        // *mut GArray pending;
+    pub modules: *mut GValueArray,   // *mut GValueArray modules;
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[repr(i32)]
+pub enum lu_entity_type {
+    /*< private >*/
+    lu_invalid = 0,
+    /*< public >*/
+    lu_user,
+    lu_group,
+}
+
+impl lu_entity_type {
+    pub fn from_i32(value: i32) -> Option<Self> {
+        match value {
+            0 => Some(lu_entity_type::lu_invalid),
+            1 => Some(lu_entity_type::lu_user),
+            2 => Some(lu_entity_type::lu_group),
+            _ => None,
+        }
+    }
+    #[allow(clippy::wrong_self_convention)]
+    pub fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+}
