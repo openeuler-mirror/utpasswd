@@ -323,3 +323,56 @@ impl lu_entity_type {
         *self as i32
     }
 }
+
+lazy_static::lazy_static! {
+    pub static ref progname: Mutex<Option<String>> = Mutex::new(None); // 程序名
+    pub static ref passwd_flags: Mutex<i32> = Mutex::new(0); //
+    pub static ref username: Mutex<Option<String>> = Mutex::new(None); // 用户名
+    pub static ref libuser_ptr: Mutex<Option<lu_context>> = Mutex::new(None);
+    pub static ref NEW_PASSWORD: Mutex<Option<String>> = Mutex::new(None);
+}
+
+pub fn get_progname_value() -> Option<String> {
+    progname.lock().unwrap().clone()
+}
+pub fn set_progname_value(version: Option<String>) {
+    *progname.lock().unwrap() = version;
+}
+
+pub fn get_passwd_flags_value() -> Option<i32> {
+    let flags = passwd_flags.lock().unwrap();
+    Some(*flags)
+}
+pub fn set_passwd_flags_value(version: Option<i32>) {
+    if let Some(value) = version {
+        let mut flags = passwd_flags.lock().unwrap();
+        *flags = value;
+    }
+}
+pub fn get_username_value() -> Option<String> {
+    username.lock().unwrap().clone()
+}
+pub fn set_username_value(version: Option<String>) {
+    *username.lock().unwrap() = version;
+}
+
+// 设置 libuser
+pub fn set_libuser(context: Option<lu_context>) {
+    let mut guard = libuser_ptr.lock().unwrap(); // 获取互斥锁
+    *guard = context; // 将 lu_context 存储到 Option 中
+}
+
+// 获取 libuser
+pub fn get_libuser() -> Option<lu_context> {
+    let guard = libuser_ptr.lock().unwrap(); // 获取互斥锁
+    guard.clone() // 返回 Option<lu_context> 的克隆
+}
+// Get the current password (read)
+pub fn get_new_password() -> Option<String> {
+    NEW_PASSWORD.lock().unwrap().clone()
+}
+
+// Set the new password (write)
+pub fn set_new_password(version: Option<String>) {
+    *NEW_PASSWORD.lock().unwrap() = version;
+}
