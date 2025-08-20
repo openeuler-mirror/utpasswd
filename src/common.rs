@@ -376,3 +376,73 @@ pub fn get_new_password() -> Option<String> {
 pub fn set_new_password(version: Option<String>) {
     *NEW_PASSWORD.lock().unwrap() = version;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // use std::sync::Mutex;
+
+    #[test]
+    fn test_get_progname_value_with_value() {
+        // 设置模拟值
+        *progname.lock().unwrap() = Some("test_program".to_string());
+
+        // 测试获取值
+        assert_eq!(get_progname_value(), Some("test_program".to_string()));
+    }
+
+    #[test]
+    fn test_get_progname_value_without_value() {
+        // 清除模拟值
+        *progname.lock().unwrap() = None;
+
+        // 测试无值情况
+        assert_eq!(get_progname_value(), None);
+    }
+
+    #[test]
+    fn test_get_progname_value_thread_safety() {
+        // 在多线程环境下测试锁的安全性
+        *progname.lock().unwrap() = Some("thread_test".to_string());
+
+        let handle = std::thread::spawn(|| {
+            assert_eq!(get_progname_value(), Some("thread_test".to_string()));
+        });
+
+        assert!(handle.join().is_ok());
+    }
+
+    #[test]
+    fn test_set_progname_value_with_some() {
+        let test_value = Some("test_value".to_string());
+        set_progname_value(test_value.clone());
+        assert_eq!(*progname.lock().unwrap(), test_value);
+    }
+
+    #[test]
+    fn test_set_progname_value_with_none() {
+        set_progname_value(None);
+        assert_eq!(*progname.lock().unwrap(), None);
+    }
+
+    #[test]
+    fn test_set_progname_value_thread_safety() {
+        let handles: Vec<_> = (0..10)
+            .map(|i| {
+                std::thread::spawn(move || {
+                    set_progname_value(Some(format!("thread_{}", i)));
+                })
+            })
+            .collect();
+
+        for handle in handles {
+            handle.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn test_get_default_value() {
+        *passwd_flags.lock().unwrap() = 0;
+        assert_eq!(get_passwd_flags_value(), Some(0));
+    }
+}
