@@ -5,6 +5,7 @@
  */
 
 mod common;
+mod libuser;
 mod utconfig;
 
 use common::*;
