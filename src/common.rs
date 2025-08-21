@@ -445,4 +445,84 @@ mod tests {
         *passwd_flags.lock().unwrap() = 0;
         assert_eq!(get_passwd_flags_value(), Some(0));
     }
+
+    #[test]
+    fn test_set_and_get_positive_value() {
+        set_passwd_flags_value(Some(10));
+        assert_eq!(get_passwd_flags_value(), Some(10));
+    }
+
+    #[test]
+    fn test_set_and_get_negative_value() {
+        set_passwd_flags_value(Some(-5));
+        assert_eq!(get_passwd_flags_value(), Some(-5));
+    }
+
+    #[test]
+    fn test_set_none_value() {
+        set_passwd_flags_value(Some(100));
+        set_passwd_flags_value(None);
+        assert_eq!(get_passwd_flags_value(), Some(100)); // 验证None不会改变原值
+    }
+
+    #[test]
+    fn test_passwd_flags_thread_safety() {
+        *passwd_flags.lock().unwrap() = 0;
+
+        let set_handle = std::thread::spawn(|| {
+            set_passwd_flags_value(Some(42));
+        });
+
+        let get_handle = std::thread::spawn(|| {
+            // Replace the bitwise OR check with separate assertions
+            let flags = get_passwd_flags_value();
+            assert!(flags == Some(0) || flags == Some(42));
+        });
+
+        set_handle.join().unwrap();
+        get_handle.join().unwrap();
+    }
+
+    #[test]
+    fn test_get_default_username() {
+        *username.lock().unwrap() = None;
+        assert_eq!(get_username_value(), None);
+    }
+
+    #[test]
+    fn test_set_and_get_username() {
+        let test_name = Some("test_user".to_string());
+        set_username_value(test_name.clone());
+        assert_eq!(get_username_value(), test_name);
+    }
+
+    #[test]
+    fn test_set_empty_username() {
+        set_username_value(Some("".to_string()));
+        assert_eq!(get_username_value(), Some("".to_string()));
+    }
+
+    #[test]
+    fn test_clear_username() {
+        set_username_value(Some("old_user".to_string()));
+        set_username_value(None);
+        assert_eq!(get_username_value(), None);
+    }
+
+    #[test]
+    fn test_username_thread_safety() {
+        *username.lock().unwrap() = None;
+
+        let set_handle = std::thread::spawn(|| {
+            set_username_value(Some("thread_user".to_string()));
+        });
+
+        let get_handle = std::thread::spawn(|| {
+            let name = get_username_value();
+            assert!(name.is_none() || name == Some("thread_user".to_string()));
+        });
+
+        set_handle.join().unwrap();
+        get_handle.join().unwrap();
+    }
 }
