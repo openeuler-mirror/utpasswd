@@ -11,6 +11,8 @@ mod utconfig;
 use common::*;
 use libc::passwd;
 use libc::{c_int, c_void, getpwnam, getpwuid, time_t};
+use std::ffi::{CStr, CString, NulError}; // For C-style strings in Rust
+                                         // use std::fmt::Arguments;
 
 use std::io::{self, Read};
 use std::os::raw::c_char;
@@ -102,16 +104,75 @@ pub struct pam_conv {
 
 pub type pam_handle_t = pam_handle;
 
+#[link(name = "gobject-2.0")]
+#[link(name = "glib-2.0")]
 #[link(name = "pam")]
 #[link(name = "pam_misc")]
 extern "C" {
-
+    pub fn strdup(_: *const libc::c_char) -> *mut libc::c_char;
     pub fn misc_conv(
         num_msg: c_int,
         msgm: *const *const pam_message,
         response: *mut *mut pam_response,
         appdata_ptr: *mut c_void,
     ) -> c_int;
+}
+
+#[no_mangle]
+#[allow(temporary_cstring_as_ptr)]
+extern "C" fn stdin_conv(
+    num_msg: c_int,
+    msgm: *const *const pam_message,
+    response: *mut *mut pam_response,
+    appdata_ptr: *mut c_void,
+) -> c_int {
+    unsafe {
+        // Sanity test.
+        if num_msg <= 0 {
+            return PAM_CONV_ERR;
+        }
+
+        // Allocate memory for the responses using a Vec.
+        let mut replies: Vec<pam_response> = Vec::with_capacity(num_msg as usize);
+
+        // Convert appdata_ptr to a Rust string (if it exists).
+        let appdata_str = if !appdata_ptr.is_null() {
+            // 安全地转换 appdata_ptr 为字符串，但不释放原始内存
+            match CStr::from_ptr(appdata_ptr as *const libc::c_char).to_str() {
+                Ok(s) => s,
+                Err(_) => "",
+            }
+        } else {
+            ""
+        };
+
+        // Each prompt elicits the same response.
+        for count in 0..num_msg as usize {
+            let mut reply = pam_response {
+                resp_retcode: 0,
+                resp: ptr::null_mut(),
+            };
+
+            if (*(*msgm.add(count))).msg_style == PAM_PROMPT_ECHO_OFF {
+                // Use strdup to duplicate the appdata_str.
+                reply.resp = strdup(CString::new(appdata_str).unwrap().as_ptr());
+            } else {
+                // Use strdup to duplicate an empty string.
+                reply.resp = strdup(CString::new("").unwrap().as_ptr());
+            }
+
+            replies.push(reply);
+        }
+
+        // Set the response pointer to the vector's pointer.
+        *response = replies.as_mut_ptr();
+
+        // Prevent Rust from deallocating the vector's memory.
+        std::mem::forget(replies);
+
+        // Return success.
+        PAM_SUCCESS
+    }
 }
 
 fn main() {
