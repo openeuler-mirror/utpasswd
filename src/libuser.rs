@@ -6,7 +6,12 @@
 
 use crate::common::*;
 
+use libc::{localtime_r, strftime, time_t};
+use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int, c_longlong, c_void};
+use std::process::exit;
+use std::ptr;
+use std::str::FromStr;
 
 // Attributes carried by all user structures.
 pub const LU_USERNAME: &str = "pw_name";
@@ -43,6 +48,17 @@ pub const LU_TELEPHONENUMBER: &str = "telephoneNumber";
 pub const LU_HOMEPHONE: &str = "homePhone";
 pub const LU_EMAIL: &str = "mail";
 
+extern "C" {
+    // Function to get the program name
+    fn get_progname_value() -> Option<String>;
+
+    // Function to get the error string from a lu_error pointer
+    fn lu_strerror(error: *mut lu_error) -> *const c_char;
+
+    // Function to free a lu_error pointer
+    fn lu_error_free(error: *mut *mut lu_error);
+}
+
 // Define the function pointer type for `lu_prompt_fn`
 pub type lu_prompt_fn = unsafe extern "C" fn(
     prompts: *mut lu_prompt,
@@ -65,4 +81,41 @@ pub fn strncmp(s1: &str, s2: &str, n: usize) -> i32 {
     } else {
         sub1.cmp(sub2) as i32 // 将 Ordering 转换为 i32
     }
+}
+
+pub fn option_to_ptr(context: Option<lu_context>) -> *mut lu_context {
+    match context {
+        Some(ptr) => Box::into_raw(Box::new(ptr)),
+        None => std::ptr::null_mut(),
+    }
+}
+
+fn convert_lu_error_ptr(error_ptr: *mut lu_error) -> Option<*mut lu_error> {
+    if error_ptr.is_null() {
+        None
+    } else {
+        Some(error_ptr)
+    }
+}
+
+pub fn check_error(x: Option<*mut lu_error>) -> Result<(), i32> {
+    if let Some(mut error_ptr) = x {
+        // If the error pointer is not None, print the error and free the error
+        let error_str = unsafe {
+            if !error_ptr.is_null() {
+                // Convert the raw pointer to a CStr, then to a &str
+                CStr::from_ptr(lu_strerror(error_ptr))
+                    .to_str()
+                    .unwrap_or("Invalid UTF-8 string")
+            } else {
+                "Unknown error"
+            }
+        };
+        // Print the error message
+        unsafe {
+            let progname_name = get_progname_value().unwrap_or_else(|| "utpasswd".to_string());
+            lu_error_free(&mut error_ptr);
+        };
+    }
+    Ok(())
 }
