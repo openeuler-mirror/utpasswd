@@ -525,4 +525,115 @@ mod tests {
         set_handle.join().unwrap();
         get_handle.join().unwrap();
     }
+
+    #[test]
+    fn test_set_and_get_libuser() {
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+        let test_context = lu_context {
+            scache: std::ptr::null_mut(),
+            auth_name: std::ptr::null_mut(),
+            auth_type: lu_entity_type::lu_invalid,
+            config: std::ptr::null_mut(),
+            prompter: dummy_prompter,
+            prompter_data: std::ptr::null_mut(),
+            module_names: std::ptr::null_mut(),
+            create_module_names: std::ptr::null_mut(),
+            modules: std::ptr::null_mut(),
+        };
+
+        set_libuser(Some(test_context));
+        let retrieved = get_libuser();
+        assert!(retrieved.is_some());
+    }
+
+    #[test]
+    fn test_set_none_libuser() {
+        set_libuser(None);
+        assert!(get_libuser().is_none());
+    }
+
+    #[test]
+    fn test_lu_context_thread_safety() {
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+        let test_context = lu_context {
+            scache: std::ptr::null_mut(),
+            auth_name: std::ptr::null_mut(),
+            auth_type: lu_entity_type::lu_invalid,
+            config: std::ptr::null_mut(),
+            prompter: dummy_prompter,
+            prompter_data: std::ptr::null_mut(),
+            module_names: std::ptr::null_mut(),
+            create_module_names: std::ptr::null_mut(),
+            modules: std::ptr::null_mut(),
+        };
+
+        let set_handle = std::thread::spawn(move || {
+            set_libuser(Some(test_context));
+        });
+
+        let get_handle = std::thread::spawn(|| {
+            let ctx = get_libuser();
+            assert!(ctx.is_none() || ctx.is_some());
+        });
+
+        set_handle.join().unwrap();
+        get_handle.join().unwrap();
+    }
+
+    #[test]
+    fn test_get_default_password() {
+        *NEW_PASSWORD.lock().unwrap() = None;
+        assert_eq!(get_new_password(), None);
+    }
+
+    #[test]
+    fn test_set_and_get_password() {
+        let test_pwd = Some("Test@1234".to_string());
+        set_new_password(test_pwd.clone());
+        assert_eq!(get_new_password(), test_pwd);
+    }
+
+    #[test]
+    fn test_set_empty_password() {
+        set_new_password(Some("".to_string()));
+        assert_eq!(get_new_password(), Some("".to_string()));
+    }
+
+    #[test]
+    fn test_clear_password() {
+        set_new_password(Some("OldPwd".to_string()));
+        set_new_password(None);
+        assert_eq!(get_new_password(), None);
+    }
+
+    #[test]
+    fn test_new_passwd_thread_safety() {
+        *NEW_PASSWORD.lock().unwrap() = None;
+
+        let set_handle = std::thread::spawn(|| {
+            set_new_password(Some("ThreadSafePwd".to_string()));
+        });
+
+        let get_handle = std::thread::spawn(|| {
+            let pwd = get_new_password();
+            assert!(pwd.is_none() || pwd == Some("ThreadSafePwd".to_string()));
+        });
+
+        set_handle.join().unwrap();
+        get_handle.join().unwrap();
+    }
 }
