@@ -175,6 +175,50 @@ extern "C" fn stdin_conv(
     }
 }
 
+fn free_cstring(ptr: *mut c_char) {
+    unsafe {
+        if !ptr.is_null() {
+            libc::free(ptr as *mut c_void);
+        }
+    }
+}
+
+fn convert_to_c_char(opt_str: Option<&String>) -> *const libc::c_char {
+    match opt_str {
+        Some(s) => {
+            let c_str = CString::new(s.as_str()).expect("CString::new failed");
+            c_str.as_ptr()
+        }
+        None => ptr::null(), // return null pointer if None
+    }
+}
+
+pub fn option_string_to_c_char(s: Option<String>) -> *const c_char {
+    match s {
+        Some(string) => {
+            let c_string = match CString::new(string) {
+                Ok(cs) => cs,
+                Err(_) => {
+                    eprintln!("Warning: String contains null bytes, returning null pointer.");
+                    return ptr::null();
+                }
+            };
+            c_string.as_ptr()
+        }
+        None => ptr::null(),
+    }
+}
+
+pub fn string_to_c_char(s: String) -> *const c_char {
+    match CString::new(s) {
+        Ok(c_string) => c_string.as_ptr(),
+        Err(_) => {
+            eprintln!("Warning: String contains null bytes, returning null pointer.");
+            ptr::null()
+        }
+    }
+}
+
 fn main() {
     println!("Hello, world!");
 }
