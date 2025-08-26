@@ -13,7 +13,7 @@ use libc::passwd;
 use libc::{c_int, c_void, getpwnam, getpwuid, time_t};
 use std::ffi::{CStr, CString, NulError}; // For C-style strings in Rust
                                          // use std::fmt::Arguments;
-
+use clap::{Arg, Command};
 use std::io::{self, Read};
 use std::os::raw::c_char;
 use std::path::Path;
@@ -247,6 +247,86 @@ pub unsafe fn free_c_string(ptr: *const c_char) {
 
 const USAGE_STR: &str = "utpasswd [-kdluefS?] [-k|--keep-tokens] [-d|--delete] [-l|--lock] [-u|--unlock] [-e|--expire] [-f|--force] [-x|--maximum=DAYS] [-n|--minimum=DAYS] [-w|--warning=DAYS] [-i|--inactive=DAYS] [-S|--status]
         [--stdin] [-?|--help] [--usage] [OPTION...] <accountName>";
+
+fn build_command() -> Command {
+    Command::new("passwd")
+        .disable_version_flag(true)
+        .disable_help_flag(true)
+        .after_help("For more information, see the passwd(1) manual page.")
+        .arg(Arg::new("keep-tokens")
+            .short('k')
+            .long("keep-tokens")
+            .help("keep non-expired authentication tokens")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("delete")
+            .short('d')
+            .long("delete")
+            .help("delete the password for the named account (root only); also removes password lock if any")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("lock")
+            .short('l')
+            .long("lock")
+            .help("lock the password for the named account (root only)")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("unlock")
+            .short('u')
+            .long("unlock")
+            .help("unlock the password for the named account (root only)")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("expire")
+            .short('e')
+            .long("expire")
+            .help("expire the password for the named account (root only)")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("force")
+            .short('f')
+            .long("force")
+            .help("force operation")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("maximum")
+            .short('x')
+            .long("maximum")
+            .help("maximum password lifetime (root only)")
+            .value_name("DAYS")
+            .value_parser(clap::value_parser!(i64)))
+        .arg(Arg::new("minimum")
+            .short('n')
+            .long("minimum")
+            .help("minimum password lifetime (root only)")
+            .value_name("DAYS")
+            .value_parser(clap::value_parser!(i64)))
+        .arg(Arg::new("warning")
+            .short('w')
+            .long("warning")
+            .help("number of days warning users receives before password expiration (root only)")
+            .value_name("DAYS")
+            .value_parser(clap::value_parser!(i64)))
+        .arg(Arg::new("inactive")
+            .short('i')
+            .long("inactive")
+            .help("number of days after password expiration when an account becomes disabled (root only)")
+            .value_name("DAYS")
+            .value_parser(clap::value_parser!(i64)))
+        .arg(Arg::new("status")
+            .short('S')
+            .long("status")
+            .help("report password status on the named account (root only)")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("stdin")
+            .long("stdin")
+            .help("read new tokens from stdin (root only)")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("help")
+            .short('?')
+            .long("help")
+            .help("display this help and exit")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("usage")
+            .long("usage")
+            .help("Display usage information")
+            .action(clap::ArgAction::SetTrue))
+        .override_usage(USAGE_STR)
+}
 
 fn main() {
     println!("Hello, world!");
