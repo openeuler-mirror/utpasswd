@@ -219,6 +219,35 @@ pub fn string_to_c_char(s: String) -> *const c_char {
     }
 }
 
+#[allow(clippy::redundant_closure)]
+fn option_to_c_char_safe(opt: Option<String>) -> Result<*const c_char, NulError> {
+    opt.map(|s| CString::new(s))
+        .transpose()? // 处理可能的 NulError
+        .map(|cstr| cstr.into_raw() as *const c_char)
+        .ok_or_else(|| CString::new("").unwrap_err()) // 永远不会触发
+}
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn c_char_to_string(ptr: *const c_char) -> Result<String, std::str::Utf8Error> {
+    assert!(!ptr.is_null(), "Pointer must not be null");
+    let c_str = CStr::from_ptr(ptr);
+    c_str.to_str().map(String::from)
+}
+
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn free_c_string(ptr: *const c_char) {
+    if !ptr.is_null() {
+        drop(CString::from_raw(ptr as *mut c_char));
+    }
+}
+#[allow(
+    clippy::map_clone,
+    clippy::comparison_to_empty,
+    temporary_cstring_as_ptr
+)]
+
+const USAGE_STR: &str = "utpasswd [-kdluefS?] [-k|--keep-tokens] [-d|--delete] [-l|--lock] [-u|--unlock] [-e|--expire] [-f|--force] [-x|--maximum=DAYS] [-n|--minimum=DAYS] [-w|--warning=DAYS] [-i|--inactive=DAYS] [-S|--status]
+        [--stdin] [-?|--help] [--usage] [OPTION...] <accountName>";
+
 fn main() {
     println!("Hello, world!");
 }
