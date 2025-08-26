@@ -57,6 +57,25 @@ extern "C" {
 
     // Function to free a lu_error pointer
     fn lu_error_free(error: *mut *mut lu_error);
+
+    fn lu_end(context: *mut lu_context);
+
+    fn lu_start(
+        authname: *const libc::c_char,
+        auth_type: lu_entity_type,
+        modules: *const libc::c_char,
+        create_modules: *const libc::c_char,
+        prompter: Option<lu_prompt_fn>,
+        callback_data: gpointer,
+        error: *mut *mut lu_error,
+    ) -> *mut lu_context;
+
+    fn lu_prompt_console(
+        prompts: *mut lu_prompt,
+        count: libc::c_int,
+        callback_data: gpointer,
+        error: *mut *mut lu_error,
+    ) -> bool;
 }
 
 // Define the function pointer type for `lu_prompt_fn`
@@ -118,4 +137,60 @@ pub fn check_error(x: Option<*mut lu_error>) -> Result<(), i32> {
         };
     }
     Ok(())
+}
+
+pub fn shutdown_libuser() {
+    unsafe {
+        if let Some(context) = get_libuser() {
+            //println!("Calling lu_end with valid context");
+            lu_end(option_to_ptr(Some(context)));
+        } else {
+            //println!("No valid context to shut down");
+        }
+        set_libuser(None);
+    }
+}
+
+/* Start up the library, suggesting the name of the user which was
+ * passed in as the name the library should use if it needs to
+ * authenticate to data sources. */
+#[allow(clippy::to_string_in_format_args)]
+pub fn startup_libuser(user: *const c_char) {
+    unsafe {
+        let mut error: *mut lu_error = ptr::null_mut();
+        if get_libuser().is_none() {
+            shutdown_libuser(); // 总是先关闭
+        }
+
+        let libuser = lu_start(
+            user,
+            lu_entity_type::lu_user,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            Some(lu_prompt_console as unsafe extern "C" fn(_, _, _, _) -> bool),
+            ptr::null_mut(),
+            &mut error,
+        );
+
+        if !error.is_null() || get_libuser().is_none() {
+            // let progname_str = CStr::from_ptr(get_progname_value().unwrap().as_ptr()).to_string_lossy();
+            //eprintln!(
+            //    "{}: libuser initialization error:",
+            //    get_progname_value().unwrap().to_string(),
+            //);
+        }
+
+        if !error.is_null() {
+            let error_str = CStr::from_ptr(lu_strerror(error)).to_string_lossy();
+            eprintln!(" {}---------error.is_null", error_str);
+            exit(1);
+        }
+
+        if libuser.is_null() {
+            eprintln!(" unknown error\n");
+            exit(1);
+        } else {
+            set_libuser(Some((*libuser).clone()));
+        }
+    }
 }
