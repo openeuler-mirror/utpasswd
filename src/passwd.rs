@@ -328,6 +328,201 @@ fn build_command() -> Command {
         .override_usage(USAGE_STR)
 }
 
+pub fn parse_args(args: &[String], min: &mut i64, max: &mut i64, warn: &mut i64, inact: &mut i64) {
+    *min = -2;
+    *max = -2;
+    *warn = -2;
+    *inact = -2;
+
+    // 检查参数值，同时处理负数
+    let mut skip_next = false;
+    for (i, arg) in args.iter().enumerate() {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+
+        // 判断是否是需要值的选项
+        let is_value_option = match arg.as_str() {
+            "-w" | "--warning" | "-x" | "--maximum" | "-n" | "--minimum" | "-i" | "--inactive" => {
+                true
+            }
+            _ => false,
+        };
+
+        if is_value_option {
+            if i + 1 >= args.len() {
+                eprintln!(
+                    "{}: bad argument {}: missing argument",
+                    get_progname_value().unwrap_or("utpasswd".to_string()),
+                    arg
+                );
+                exit(1);
+            }
+
+            // 获取下一个参数
+            let next_arg = &args[i + 1];
+
+            // 检查是否是合法的数值（包括负数）
+            if let Ok(_) = next_arg.parse::<i64>() {
+                skip_next = true;
+                continue;
+            } else if next_arg.starts_with('-')
+                && !next_arg.chars().nth(1).unwrap_or('x').is_numeric()
+            {
+                eprintln!(
+                    "{}: bad argument {}: missing argument",
+                    get_progname_value().unwrap_or("utpasswd".to_string()),
+                    arg
+                );
+                exit(1);
+            }
+            skip_next = true;
+        }
+    }
+
+    // 检查未知参数（排除已知的值和它们的参数）
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg.starts_with('-') && arg != "-" {
+            let is_known = match arg.as_str() {
+                "-k" | "--keep-tokens" | "-d" | "--delete" | "-l" | "--lock" | "-u"
+                | "--unlock" | "-e" | "--expire" | "-f" | "--force" | "-S" | "--status"
+                | "--stdin" | "-?" | "--help" | "--usage" => true,
+                "-w" | "--warning" | "-x" | "--maximum" | "-n" | "--minimum" | "-i"
+                | "--inactive" => {
+                    i += 1; // 跳过下一个参数，因为它是值
+                    true
+                }
+                _ => false,
+            };
+
+            if !is_known && !arg.parse::<i64>().is_ok() {
+                eprintln!(
+                    "{}: bad argument {}: unknown option",
+                    get_progname_value().unwrap_or("utpasswd".to_string()),
+                    arg
+                );
+                exit(1);
+            }
+        }
+        i += 1;
+    } //end
+
+    let matches = Command::new("passwd")
+        .disable_version_flag(true)
+        .disable_help_flag(true)
+        .arg(Arg::new("keep-tokens")
+            .short('k')
+            .long("keep-tokens")
+            .help("keep non-expired authentication tokens")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("delete")
+            .short('d')
+            .long("delete")
+            .help("delete the password for the named account (root only); also removes password lock if any")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("lock")
+            .short('l')
+            .long("lock")
+            .help("lock the password for the named account (root only)")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("unlock")
+            .short('u')
+            .long("unlock")
+            .help("unlock the password for the named account (root only)")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("expire")
+            .short('e')
+            .long("expire")
+            .help("expire the password for the named account (root only)")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("force")
+            .short('f')
+            .long("force")
+            .help("force operation")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("maximum")
+            .short('x')
+            .long("maximum")
+            .help("maximum password lifetime (root only)")
+            .value_name("DAYS")
+            .value_parser(clap::value_parser!(i64))
+            .allow_negative_numbers(true))  // 允许负数
+        .arg(Arg::new("minimum")
+            .short('n')
+            .long("minimum")
+            .help("minimum password lifetime (root only)")
+            .value_name("DAYS")
+            .value_parser(clap::value_parser!(i64))
+            .allow_negative_numbers(true))  // 允许负数
+        .arg(Arg::new("warning")
+            .short('w')
+            .long("warning")
+            .help("number of days warning users receives before password expiration (root only)")
+            .value_name("DAYS")
+            .value_parser(clap::value_parser!(i64))
+            .allow_negative_numbers(true))  // 允许负数
+        .arg(Arg::new("inactive")
+            .short('i')
+            .long("inactive")
+            .help("number of days after password expiration when an account becomes disabled (root only)")
+            .value_name("DAYS")
+            .value_parser(clap::value_parser!(i64))
+            .allow_negative_numbers(true))  // 允许负数
+        .arg(Arg::new("status")
+            .short('S')
+            .long("status")
+            .help("report password status on the named account (root only)")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("stdin")
+            .long("stdin")
+            .help("read new tokens from stdin (root only)")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("help")
+            .short('?')
+            .long("help")
+            .help("display this help and exit")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("usage")
+            .long("usage")
+            .help("Display usage information")
+            .action(clap::ArgAction::SetTrue))
+        .arg(Arg::new("other")
+            .num_args(0..)
+            .allow_hyphen_values(false)
+            .value_terminator("--")
+            .help("other options"))
+        .try_get_matches_from(args)
+        .unwrap_or_else(|e| {
+            // 处理clap的错误，转换为传统passwd风格的错误信息
+            let error_msg = e.to_string();
+            if error_msg.contains("missing argument") {
+                // 提取参数名
+                for arg in args {
+                    if arg == "-w" || arg == "--warning" {
+                        eprintln!("{}: bad argument {}: missing argument", get_progname_value().unwrap_or("utpasswd".to_string()), arg);
+                        exit(1);
+                    }
+                    if arg == "-x" || arg == "--maximum" {
+                        eprintln!("{}: bad argument {}: missing argument", get_progname_value().unwrap_or("utpasswd".to_string()), arg);
+                        exit(1);
+                    }
+                    if arg == "-n" || arg == "--minimum" {
+                        eprintln!("{}: bad argument {}: missing argument", get_progname_value().unwrap_or("utpasswd".to_string()), arg);
+                        exit(1);
+                    }
+                    if arg == "-i" || arg == "--inactive" {
+                        eprintln!("{}: bad argument {}: missing argument", get_progname_value().unwrap_or("utpasswd".to_string()), arg);
+                        exit(1);
+                    }
+                }
+            }
+            e.exit();
+        });
+}
+
 fn main() {
     println!("Hello, world!");
 }
