@@ -76,6 +76,20 @@ extern "C" {
         callback_data: gpointer,
         error: *mut *mut lu_error,
     ) -> bool;
+
+    fn lu_ent_new() -> *mut lu_ent;
+    fn lu_ent_free(ent: *mut lu_ent);
+    fn lu_user_lock(
+        context: *mut lu_context,
+        ent: *mut lu_ent,
+        error: *mut *mut lu_error,
+    ) -> gboolean;
+    fn lu_user_lookup_name(
+        context: *mut lu_context,
+        name: *const libc::c_char,
+        ent: *mut lu_ent,
+        error: *mut *mut lu_error,
+    ) -> gboolean;
 }
 
 // Define the function pointer type for `lu_prompt_fn`
@@ -193,4 +207,52 @@ pub fn startup_libuser(user: *const c_char) {
             set_libuser(Some((*libuser).clone()));
         }
     }
+}
+
+/* Lock an account. */
+#[allow(clippy::collapsible_if, temporary_cstring_as_ptr)]
+pub fn pwdb_lock_password(username_c: *const c_char) -> c_int {
+    let mut retval: c_int = 1;
+    let mut ent: *mut lu_ent;
+    let mut error: *mut lu_error = ptr::null_mut();
+    let mut started: bool = false;
+
+    if get_libuser().is_none() {
+        startup_libuser(CString::new("root").unwrap().as_ptr());
+        started = true;
+    }
+    unsafe {
+        ent = lu_ent_new();
+        if lu_user_lookup_name(
+            &mut get_libuser().unwrap() as *mut lu_context,
+            username_c,
+            ent,
+            &mut error,
+        ) == 1
+        {
+            if lu_user_lock(
+                &mut get_libuser().unwrap() as *mut lu_context,
+                ent,
+                &mut error,
+            ) == 1
+            {
+                retval = 0;
+            }
+        }
+        lu_ent_free(ent);
+    }
+
+    if !error.is_null() {
+        unsafe {
+            eprintln!(
+                "Error: {}",
+                CStr::from_ptr(lu_strerror(error)).to_string_lossy()
+            );
+        }
+    }
+
+    if started {
+        shutdown_libuser();
+    }
+    retval
 }
