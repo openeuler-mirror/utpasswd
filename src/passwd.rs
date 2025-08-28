@@ -11,6 +11,7 @@ mod utconfig;
 use common::*;
 use libc::passwd;
 use libc::{c_int, c_void, getpwnam, getpwuid, time_t};
+use libc::{EAFNOSUPPORT, EINVAL, EPROTONOSUPPORT};
 use std::ffi::{CStr, CString, NulError}; // For C-style strings in Rust
                                          // use std::fmt::Arguments;
 use clap::{Arg, Command};
@@ -116,6 +117,7 @@ extern "C" {
         response: *mut *mut pam_response,
         appdata_ptr: *mut c_void,
     ) -> c_int;
+    pub fn __errno_location() -> *mut libc::c_int;
 }
 
 #[no_mangle]
@@ -521,6 +523,25 @@ pub fn parse_args(args: &[String], min: &mut i64, max: &mut i64, warn: &mut i64,
             }
             e.exit();
         });
+}
+
+fn print_c_char_ptr(ptr: *mut c_char) {
+    unsafe {
+        if ptr.is_null() {
+            eprintln!("Null pointer");
+            return;
+        }
+
+        let c_str = CStr::from_ptr(ptr);
+        let rust_str = c_str.to_string_lossy();
+        eprintln!("{}", rust_str);
+    }
+}
+
+unsafe fn is_recoverable_error() -> bool {
+    // Check if errno is one of the expected recoverable errors
+    let err = *__errno_location();
+    err == EINVAL || err == EPROTONOSUPPORT || err == EAFNOSUPPORT
 }
 
 fn main() {
