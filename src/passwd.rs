@@ -105,6 +105,7 @@ pub struct pam_conv {
 
 pub type pam_handle_t = pam_handle;
 
+#[link(name = "audit")]
 #[link(name = "gobject-2.0")]
 #[link(name = "glib-2.0")]
 #[link(name = "pam")]
@@ -118,6 +119,7 @@ extern "C" {
         appdata_ptr: *mut c_void,
     ) -> c_int;
     pub fn __errno_location() -> *mut libc::c_int;
+    pub fn audit_open() -> libc::c_int;
 }
 
 #[no_mangle]
@@ -545,5 +547,45 @@ unsafe fn is_recoverable_error() -> bool {
 }
 
 fn main() {
-    println!("Hello, world!");
+    // Handle co
+    // Define the variables
+    let mut retval: libc::c_int = 0; // Equivalent to int retval;
+    let mut min: i64 = 0; // Equivalent to long min;
+    let mut max: i64 = 0; // Equivalent to long max;
+    let mut warn: i64 = 0; // Equivalent to long warn;
+    let mut inact: i64 = 0; // Equivalent to long inact;
+                            // let mut pamh: *mut pam_handle_t = 0 as *const pam_handle_t as *mut pam_handle_t;
+                            // let mut pamh: *mut pam_handle_t = ptr::null_mut();
+
+    // Define a raw pointer for struct passwd
+    let mut pwd: *mut passwd = std::ptr::null_mut();
+
+    // Define raw pointers for tty_name and ttyn (C strings)
+    let mut tty_name: *mut c_char = std::ptr::null_mut();
+    let mut ttyn: *mut c_char = std::ptr::null_mut();
+
+    unsafe {
+        audit_fd = audit_open();
+
+        // Check if audit_open failed
+        if audit_fd < 0 && !is_recoverable_error() {
+            eprintln!("Error - unable to connect to audit system");
+            process::exit(1);
+        }
+    }
+    // 获取命令行参数
+    let args: Vec<String> = env::args().collect();
+
+    // set_progname_value(Some(args[0].clone()));
+    set_progname_value(Some(
+        Path::new(&args[0])
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&args[0])
+            .to_string(),
+    ));
+
+    parse_args(&args, &mut min, &mut max, &mut warn, &mut inact);
+
+    //
 }
