@@ -5,7 +5,9 @@
  */
 
 use crate::common::*;
+extern crate gobject_sys;
 
+use gobject_sys::{G_TYPE_INT64, G_TYPE_LONG, G_TYPE_STRING};
 use libc::{localtime_r, strftime, time_t};
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int, c_longlong, c_void};
@@ -99,6 +101,11 @@ extern "C" {
         error: *mut *mut lu_error,
     ) -> gboolean;
     fn lu_user_unlock(
+        context: *mut lu_context,
+        ent: *mut lu_ent,
+        error: *mut *mut lu_error,
+    ) -> gboolean;
+    fn lu_user_removepass(
         context: *mut lu_context,
         ent: *mut lu_ent,
         error: *mut *mut lu_error,
@@ -347,6 +354,108 @@ pub fn pwdb_unlock_password(username_c: *const c_char, force: c_int) -> c_int {
         shutdown_libuser();
     }
     retval
+}
+
+pub fn pwdb_clear_password(username_c: *const c_char) -> c_int {
+    let mut retval: c_int = 1;
+    let mut ent: *mut lu_ent;
+    let mut error: *mut lu_error = ptr::null_mut();
+    let mut started: bool = false;
+    let mut current: *mut c_char = ptr::null_mut();
+
+    if get_libuser().is_none() {
+        // unsafe {
+        startup_libuser(CString::new("root").unwrap().as_ptr());
+        // }
+        started = true;
+    }
+    unsafe {
+        ent = lu_ent_new();
+        if lu_user_lookup_name(
+            &mut get_libuser().unwrap() as *mut lu_context,
+            username_c,
+            ent,
+            &mut error,
+        ) == 1
+        {
+            current = lu_ent_get_first_value_strdup(
+                ent,
+                CString::new(LU_SHADOWPASSWORD).unwrap().as_ptr(),
+            );
+            if current.is_null() {
+                current = lu_ent_get_first_value_strdup(
+                    ent,
+                    CString::new(LU_USERPASSWORD).unwrap().as_ptr(),
+                );
+            }
+            if !current.is_null()
+                && *CStr::from_ptr(current).to_bytes().get(0).unwrap_or(&0) == b'!'
+            {
+                eprintln!(
+                    "{}: {}",
+                    get_progname_value().unwrap().to_string(),
+                    "Note: deleting a password also unlocks the password"
+                );
+            }
+            if lu_user_removepass(
+                &mut get_libuser().unwrap() as *mut lu_context,
+                ent,
+                &mut error,
+            ) == 1
+            {
+                retval = 0;
+            }
+        }
+        lu_ent_free(ent);
+        if !current.is_null() {
+            libc::free(current as *mut std::os::raw::c_void);
+        }
+    }
+
+    if !error.is_null() {
+        unsafe {
+            eprintln!(
+                "Error: {}",
+                CStr::from_ptr(lu_strerror(error)).to_string_lossy()
+            );
+        }
+    }
+
+    if started {
+        shutdown_libuser();
+    }
+    retval
+}
+
+pub fn ent_value_int64(ent: *mut lu_ent, attribute: *const c_char) -> libc::c_longlong {
+    if ent.is_null() || attribute.is_null() {
+        return 0;
+    }
+
+    unsafe {
+        let mut value: *mut gobject_sys::GValue = ptr::null_mut();
+        let values: *mut gobject_sys::GValueArray =
+            lu_ent_get(ent, attribute) as *mut gobject_sys::GValueArray;
+        if !values.is_null() {
+            value = gobject_sys::g_value_array_get_nth(values, 0);
+        }
+        if !value.is_null() {
+            if gobject_sys::g_type_check_value_holds(value, G_TYPE_STRING) != 0 {
+                let c_str_ptr = gobject_sys::g_value_get_string(value);
+                if !c_str_ptr.is_null() {
+                    let s = CStr::from_ptr(c_str_ptr).to_string_lossy();
+                    if let Ok(i) = i64::from_str(&s) {
+                        return i as libc::c_longlong;
+                    }
+                }
+            } else if gobject_sys::g_type_check_value_holds(value, G_TYPE_LONG) != 0 {
+                return gobject_sys::g_value_get_long(value);
+            } else if gobject_sys::g_type_check_value_holds(value, G_TYPE_INT64) != 0 {
+                return gobject_sys::g_value_get_int64(value) as libc::c_longlong;
+            }
+        }
+        -1
+    }
 }
 
 // pwdb_update_aging 函数的 Rust 实现
