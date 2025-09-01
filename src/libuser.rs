@@ -59,7 +59,7 @@ extern "C" {
     fn lu_error_free(error: *mut *mut lu_error);
 
     fn lu_end(context: *mut lu_context);
-
+    fn lu_ent_set_long(ent: *mut lu_ent, attr: *const libc::c_char, value: libc::c_long);
     fn lu_start(
         authname: *const libc::c_char,
         auth_type: lu_entity_type,
@@ -69,14 +69,22 @@ extern "C" {
         callback_data: gpointer,
         error: *mut *mut lu_error,
     ) -> *mut lu_context;
-
+    fn lu_ent_get(ent: *mut lu_ent, attribute: *const libc::c_char) -> *mut GValueArray;
+    fn lu_ent_get_first_value_strdup(
+        ent: *mut lu_ent,
+        attribute: *const libc::c_char,
+    ) -> *mut libc::c_char;
     fn lu_prompt_console(
         prompts: *mut lu_prompt,
         count: libc::c_int,
         callback_data: gpointer,
         error: *mut *mut lu_error,
     ) -> bool;
-
+    fn lu_user_modify(
+        context: *mut lu_context,
+        ent: *mut lu_ent,
+        error: *mut *mut lu_error,
+    ) -> gboolean;
     fn lu_ent_new() -> *mut lu_ent;
     fn lu_ent_free(ent: *mut lu_ent);
     fn lu_user_lock(
@@ -95,12 +103,6 @@ extern "C" {
         ent: *mut lu_ent,
         error: *mut *mut lu_error,
     ) -> gboolean;
-
-    fn lu_ent_get_first_value_strdup(
-        ent: *mut lu_ent,
-        attribute: *const libc::c_char,
-    ) -> *mut libc::c_char;
-
 }
 
 // Define the function pointer type for `lu_prompt_fn`
@@ -344,5 +346,108 @@ pub fn pwdb_unlock_password(username_c: *const c_char, force: c_int) -> c_int {
     if started {
         shutdown_libuser();
     }
+    retval
+}
+
+// pwdb_update_aging 函数的 Rust 实现
+#[allow(
+    clippy::print_literal,
+    clippy::unnecessary_cast,
+    temporary_cstring_as_ptr,
+    unused_must_use
+)]
+pub fn pwdb_update_aging(
+    username_c: *const libc::c_char,
+    min: i64,
+    max: i64,
+    warn: i64,
+    inact: i64,
+    lastchg: i64,
+) -> i32 {
+    let mut retval = 1;
+    let mut ent: *mut lu_ent = ptr::null_mut();
+    let mut error: *mut lu_error = ptr::null_mut();
+
+    startup_libuser(username_c);
+
+    unsafe {
+        ent = lu_ent_new();
+        if ent.is_null() {
+            eprintln!("Failed to create lu_ent");
+            shutdown_libuser();
+            return retval;
+        }
+
+        if lu_user_lookup_name(
+            &mut get_libuser().unwrap() as *mut lu_context,
+            username_c,
+            ent,
+            &mut error,
+        ) != 0
+        {
+            // 检查用户账户是否支持密码老化
+            // 如果所有密码老化字段都不存在，则认为不支持密码老化
+            if lu_ent_get(ent, CString::new(LU_SHADOWMIN).unwrap().as_ptr()).is_null()
+                && lu_ent_get(ent, CString::new(LU_SHADOWMAX).unwrap().as_ptr()).is_null()
+                && lu_ent_get(ent, CString::new(LU_SHADOWWARNING).unwrap().as_ptr()).is_null()
+                && lu_ent_get(ent, CString::new(LU_SHADOWINACTIVE).unwrap().as_ptr()).is_null()
+            {
+                eprintln!(
+                    "{}: user account has no support for password aging.",
+                    get_progname_value().unwrap()
+                );
+                lu_ent_free(ent);
+                shutdown_libuser();
+                return retval;
+            }
+
+            if min != -2 {
+                lu_ent_set_long(ent, CString::new(LU_SHADOWMIN).unwrap().as_ptr(), min);
+            }
+            if max != -2 {
+                lu_ent_set_long(ent, CString::new(LU_SHADOWMAX).unwrap().as_ptr(), max);
+            }
+            if warn != -2 {
+                lu_ent_set_long(ent, CString::new(LU_SHADOWWARNING).unwrap().as_ptr(), warn);
+            }
+            if inact != -2 {
+                lu_ent_set_long(
+                    ent,
+                    CString::new(LU_SHADOWINACTIVE).unwrap().as_ptr(),
+                    inact,
+                );
+            }
+            if lastchg != -2 {
+                lu_ent_set_long(
+                    ent,
+                    CString::new(LU_SHADOWLASTCHANGE).unwrap().as_ptr(),
+                    lastchg,
+                );
+            }
+
+            if lu_user_modify(
+                &mut get_libuser().unwrap() as *mut lu_context,
+                ent,
+                &mut error,
+            ) != 0
+            {
+                retval = 0;
+            }
+        }
+
+        lu_ent_free(ent);
+    }
+
+    if !error.is_null() {
+        unsafe {
+            eprintln!(
+                "Error: {}",
+                CStr::from_ptr(lu_strerror(error)).to_string_lossy()
+            );
+            lu_error_free(&mut error);
+        }
+    }
+
+    shutdown_libuser();
     retval
 }
