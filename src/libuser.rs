@@ -89,6 +89,7 @@ extern "C" {
     ) -> gboolean;
     fn lu_ent_new() -> *mut lu_ent;
     fn lu_ent_free(ent: *mut lu_ent);
+    fn lu_ent_set_string(ent: *mut lu_ent, attr: *const libc::c_char, value: *const libc::c_char);
     fn lu_user_lock(
         context: *mut lu_context,
         ent: *mut lu_ent,
@@ -650,6 +651,50 @@ pub fn pwdb_display_status(username_c: *const c_char) -> libc::c_int {
     retval
 }
 
+pub fn pwdb_update_gecos(username_c: *const libc::c_char, gecos: *const c_char) -> i32 {
+    let mut retval = 1;
+    let mut ent: *mut lu_ent = ptr::null_mut();
+    let mut error: Option<lu_error> = None;
+
+    startup_libuser(username_c);
+
+    // Create a raw pointer to the Option<lu_error> to pass to the C functions
+    let error_ptr: *mut *mut lu_error = match &mut error {
+        Some(e) => &mut (*e) as *mut lu_error as *mut *mut lu_error,
+        None => std::ptr::null_mut(),
+    };
+    if unsafe {
+        lu_user_lookup_name(
+            &mut get_libuser().unwrap() as *mut lu_context,
+            username_c,
+            ent as *mut lu_ent,
+            error_ptr,
+        ) != 0
+    } {
+        unsafe {
+            lu_ent_set_string(
+                ent as *mut lu_ent,
+                CString::new(LU_GECOS).unwrap().as_ptr(),
+                gecos,
+            )
+        };
+
+        if unsafe {
+            lu_user_modify(
+                &mut get_libuser().unwrap() as *mut lu_context,
+                ent as *mut lu_ent,
+                error_ptr,
+            ) != 0
+        } {
+            retval = 0;
+        }
+    }
+
+    check_error(error.as_mut().map(|e| e as *mut lu_error));
+
+    shutdown_libuser();
+    retval
+}
 // pwdb_update_aging 函数的 Rust 实现
 #[allow(
     clippy::print_literal,
