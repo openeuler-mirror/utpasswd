@@ -458,6 +458,198 @@ pub fn ent_value_int64(ent: *mut lu_ent, attribute: *const c_char) -> libc::c_lo
     }
 }
 
+pub fn pwdb_display_status(username_c: *const c_char) -> libc::c_int {
+    let mut retval: libc::c_int = 1;
+    let mut ent: *mut lu_ent = ptr::null_mut();
+    let mut error: *mut lu_error = ptr::null_mut();
+    let mut current: *mut c_char = ptr::null_mut();
+    let mut current_user: *mut c_char = ptr::null_mut();
+    let mut realname: *mut c_char = ptr::null_mut();
+    let mut shadow: libc::c_int = 1;
+    let mut sp_lstchg: time_t = 0;
+    let mut sp_min: c_longlong = 0;
+    let mut sp_max: c_longlong = 0;
+    let mut sp_warn: c_longlong = 0;
+    let mut sp_inact: c_longlong = 0;
+    let mut tm = unsafe { std::mem::zeroed() };
+    let mut date = [0 as c_char; 80];
+
+    // 创建全局的 CString 变量来存储 status 和 msg 的值
+    let mut status_cts = CString::new("").unwrap();
+    let mut msg_cts = CString::new("").unwrap();
+    let mut status: *const c_char = ptr::null();
+    let mut msg: *const c_char = ptr::null();
+
+    unsafe {
+        startup_libuser(username_c);
+    }
+    ent = unsafe { lu_ent_new() };
+    if ent.is_null() {
+        panic!("Failed to create lu_ent");
+    }
+
+    if unsafe {
+        lu_user_lookup_name(
+            &mut get_libuser().unwrap() as *mut lu_context,
+            username_c,
+            ent,
+            &mut error,
+        )
+    } != 0
+    {
+        let mut lu_username_tmp = CString::new(LU_USERNAME).unwrap();
+        realname = unsafe { lu_ent_get_first_value_strdup(ent, lu_username_tmp.as_ptr()) };
+        if realname.is_null() {
+            check_error(convert_lu_error_ptr(error));
+            shutdown_libuser();
+            return retval;
+        }
+
+        let mut lu_shadow_passwd = CString::new(LU_SHADOWPASSWORD).unwrap();
+        current = unsafe { lu_ent_get_first_value_strdup(ent, lu_shadow_passwd.as_ptr()) };
+
+        let mut lu_user_passwd = CString::new(LU_USERPASSWORD).unwrap();
+        current_user = unsafe { lu_ent_get_first_value_strdup(ent, lu_user_passwd.as_ptr()) };
+
+        if current.is_null() {
+            shadow = 0;
+            current = current_user;
+        } else {
+            let mut lu_shadow_last_change = CString::new(LU_SHADOWLASTCHANGE).unwrap();
+            sp_lstchg = unsafe { ent_value_int64(ent, lu_shadow_last_change.as_ptr()) };
+            let mut lu_shadow_min = CString::new(LU_SHADOWMIN).unwrap();
+            sp_min = unsafe { ent_value_int64(ent, lu_shadow_min.as_ptr()) };
+            let mut lu_shadow_max = CString::new(LU_SHADOWMAX).unwrap();
+            sp_max = unsafe { ent_value_int64(ent, lu_shadow_max.as_ptr()) };
+            let mut lu_shadow_warning = CString::new(LU_SHADOWWARNING).unwrap();
+            sp_warn = unsafe { ent_value_int64(ent, lu_shadow_warning.as_ptr()) };
+            let mut lu_shadow_inactive = CString::new(LU_SHADOWINACTIVE).unwrap();
+            sp_inact = unsafe { ent_value_int64(ent, lu_shadow_inactive.as_ptr()) };
+        }
+
+        if !current.is_null() {
+            // 初始化 status 和 msg
+            status_cts = CString::new("PS").unwrap();
+            status = status_cts.as_ptr();
+
+            let current_str = unsafe { CStr::from_ptr(current).to_string_lossy() };
+
+            if current_str.len() == 0 {
+                msg_cts = CString::new("Empty password.").unwrap();
+                msg = msg_cts.as_ptr();
+                status_cts = CString::new("NP").unwrap();
+                status = status_cts.as_ptr();
+            } else if current_str.starts_with('!') {
+                msg_cts = CString::new("Password locked.").unwrap();
+                msg = msg_cts.as_ptr();
+                status_cts = CString::new("LK").unwrap();
+                status = status_cts.as_ptr();
+
+                let cstr = unsafe { CStr::from_ptr(status) };
+                match cstr.to_str() {
+                    Ok(str) => { /* do nothing */ }
+                    Err(_) => println!("status contains invalid UTF-8 data"),
+                }
+            } else if current_str.starts_with('$') {
+                if current_str.starts_with("$1$") {
+                    msg_cts = CString::new("Password set, MD5 crypt.").unwrap();
+                    msg = msg_cts.as_ptr();
+                } else if current_str.starts_with("$2a$") {
+                    msg_cts = CString::new("Password set, blowfish crypt.").unwrap();
+                    msg = msg_cts.as_ptr();
+                } else if current_str.starts_with("$5$") {
+                    msg_cts = CString::new("Password set, SHA256 crypt.").unwrap();
+                    msg = msg_cts.as_ptr();
+                } else if current_str.starts_with("$6$") {
+                    msg_cts = CString::new("Password set, SHA512 crypt.").unwrap();
+                    msg = msg_cts.as_ptr();
+                } else if current_str.starts_with("$sm3$") {
+                    msg_cts = CString::new("Password set, SM3 crypt.").unwrap();
+                    msg = msg_cts.as_ptr();
+                } else {
+                    msg_cts = CString::new("Password set, unknown crypt variant.").unwrap();
+                    msg = msg_cts.as_ptr();
+                }
+            } else if current_str.len() < 11 {
+                msg_cts = CString::new("Alternate authentication scheme in use.").unwrap();
+                msg = msg_cts.as_ptr();
+                if current_str.starts_with('*') || current_str.starts_with('x') {
+                    status_cts = CString::new("LK").unwrap();
+                    status = status_cts.as_ptr();
+                }
+            } else {
+                msg_cts = CString::new("Password set, DES crypt.").unwrap();
+                msg = msg_cts.as_ptr();
+            }
+
+            // 检查 status 的值
+            let cstrr = unsafe { CStr::from_ptr(status) };
+            match cstrr.to_str() {
+                Ok(strr) => { /*空操作*/ }
+                Err(_) => println!("status contains invalid UTF-8 data"),
+            }
+
+            if shadow != 0 {
+                // 安全地处理 CStr 转换为 UTF-8 字符串
+                let status_str =
+                    unsafe { CStr::from_ptr(status).to_str().unwrap_or("Invalid UTF-8") };
+                if status_str.starts_with('N')
+                    && !current_user.is_null()
+                    && unsafe { CStr::from_ptr(current_user).to_bytes().is_empty() }
+                {
+                    status_cts = CString::new("NP").unwrap();
+                    status = status_cts.as_ptr();
+                }
+
+                sp_lstchg *= 24 * 3600;
+
+                unsafe {
+                    localtime_r(&sp_lstchg, &mut tm);
+                    let mut time_format = CString::new("%Y-%m-%d").unwrap();
+                    strftime(date.as_mut_ptr(), date.len(), time_format.as_ptr(), &tm);
+                }
+
+                let date_str = unsafe { CStr::from_ptr(date.as_ptr()) }.to_str().unwrap();
+                let realname_str =
+                    unsafe { CStr::from_ptr(realname).to_str().unwrap_or("Invalid UTF-8") };
+                let status_str =
+                    unsafe { CStr::from_ptr(status).to_str().unwrap_or("Invalid UTF-8") };
+                let msg_str = unsafe { CStr::from_ptr(msg).to_str().unwrap_or("Invalid UTF-8") };
+
+                println!(
+                    "{} {} {} {} {} {} {} ({})",
+                    realname_str, status_str, date_str, sp_min, sp_max, sp_warn, sp_inact, msg_str
+                );
+            } else {
+                let date_str = unsafe { CStr::from_ptr(date.as_ptr()) }.to_str().unwrap();
+                let realname_str =
+                    unsafe { CStr::from_ptr(realname).to_str().unwrap_or("Invalid UTF-8") };
+                let status_str =
+                    unsafe { CStr::from_ptr(status).to_str().unwrap_or("Invalid UTF-8") };
+                let msg_str = unsafe { CStr::from_ptr(msg).to_str().unwrap_or("Invalid UTF-8") };
+                println!("{} {} ({})", realname_str, status_str, msg_str);
+            }
+
+            unsafe { libc::free(current as *mut libc::c_void) };
+            if shadow != 0 && !current_user.is_null() {
+                unsafe { libc::free(current_user as *mut libc::c_void) };
+            }
+        } else {
+            eprintln!("No password set.");
+        }
+
+        unsafe { libc::free(realname as *mut libc::c_void) };
+        retval = 0;
+    } else {
+        println!("Unknown user.");
+        retval = 2;
+    }
+
+    check_error(convert_lu_error_ptr(error));
+    shutdown_libuser();
+    retval
+}
+
 // pwdb_update_aging 函数的 Rust 实现
 #[allow(
     clippy::print_literal,
