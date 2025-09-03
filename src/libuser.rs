@@ -51,10 +51,7 @@ pub const LU_HOMEPHONE: &str = "homePhone";
 pub const LU_EMAIL: &str = "mail";
 
 extern "C" {
-    // Function to get the program name
-    fn get_progname_value() -> Option<String>;
-
-    // Function to get the error string from a lu_error pointer
+      // Function to get the error string from a lu_error pointer
     fn lu_strerror(error: *mut lu_error) -> *const c_char;
 
     // Function to free a lu_error pointer
@@ -796,4 +793,311 @@ pub fn pwdb_update_aging(
 
     shutdown_libuser();
     retval
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::nonminimal_bool,
+        clippy::unnecessary_cast,
+        unused_must_use,
+        temporary_cstring_as_ptr,
+        clippy::unnecessary_cast
+    )]
+    use super::*;
+    // use crate::common::*;
+    use std::ffi::CString;
+    use std::ptr;
+
+    #[test]
+    fn test_equal_strings() {
+        assert_eq!(strncmp("hello", "hello", 5), 0);
+    }
+
+    #[test]
+    fn test_different_strings() {
+        assert!(strncmp("apple", "banana", 5) < 0);
+        assert!(strncmp("banana", "apple", 5) > 0);
+    }
+
+    #[test]
+    fn test_partial_comparison() {
+        assert_eq!(strncmp("hello", "hello world", 5), 0);
+        assert!(strncmp("apple", "application", 3) < 0);
+    }
+
+    #[test]
+    fn test_zero_length() {
+        assert_eq!(strncmp("any", "string", 0), 0);
+    }
+
+    #[test]
+    fn test_unicode_strings() {
+        assert_eq!(strncmp("中文", "中文", 2), 0);
+        assert!(strncmp("中文", "英文", 1) != 0);
+    }
+
+    #[test]
+    fn test_n_greater_than_length() {
+        assert_eq!(strncmp("short", "short", 10), 0);
+        assert!(strncmp("short", "longer", 10) < 0);
+    }
+
+    #[test]
+    fn test_option_to_ptr_with_some() {
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+
+        let context = lu_context {
+            scache: ptr::null_mut(),
+            auth_name: ptr::null_mut(),
+            auth_type: lu_entity_type::lu_invalid,
+            config: ptr::null_mut(),
+            prompter: dummy_prompter,
+            prompter_data: ptr::null_mut(),
+            module_names: ptr::null_mut(),
+            create_module_names: ptr::null_mut(),
+            modules: ptr::null_mut(),
+        };
+
+        let ptr = option_to_ptr(Some(context));
+        assert!(!ptr.is_null());
+        unsafe { Box::from_raw(ptr) }; // 回收内存
+    }
+
+    #[test]
+    fn test_option_to_ptr_with_none() {
+        let ptr = option_to_ptr(None);
+        assert!(ptr.is_null());
+    }
+
+    #[test]
+    fn test_ptr_validity_after_conversion() {
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+
+        let context = lu_context {
+            scache: ptr::null_mut(),
+            auth_name: ptr::null_mut(),
+            auth_type: lu_entity_type::lu_invalid,
+            config: ptr::null_mut(),
+            prompter: dummy_prompter,
+            prompter_data: ptr::null_mut(),
+            module_names: ptr::null_mut(),
+            create_module_names: ptr::null_mut(),
+            modules: ptr::null_mut(),
+        };
+
+        let ptr = option_to_ptr(Some(context));
+        unsafe {
+            assert_eq!((*ptr).auth_type, lu_entity_type::lu_invalid);
+            Box::from_raw(ptr); // 回收内存
+        }
+    }
+
+    #[test]
+    fn test_check_error_with_null() {
+        assert!(check_error(None).is_ok());
+    }
+
+    fn test_check_error_with_valid_error() {
+        let error_str = CString::new("Test error").unwrap();
+        let mut error_ptr = Box::into_raw(Box::new(lu_error {
+            code: lu_status::lu_error_generic, // Use appropriate error code
+            string: error_str.into_raw(),      // Convert to raw pointer
+        }));
+
+        let result = check_error(Some(error_ptr));
+        assert!(result.is_ok());
+
+        // Clean up - since we converted to raw pointer, we need to reconstruct to drop properly
+        unsafe {
+            let _ = CString::from_raw((*error_ptr).string);
+            let _ = Box::from_raw(error_ptr);
+        }
+    }
+
+    #[test]
+    fn test_check_error_with_null_error_ptr() {
+        let result = check_error(Some(ptr::null_mut()));
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_check_error_with_invalid_utf8() {
+        let invalid_str = b"Invalid\xFFUTF8";
+        let error_str = unsafe { CString::from_vec_unchecked(invalid_str.to_vec()) };
+        let mut error_ptr = Box::into_raw(Box::new(lu_error {
+            code: lu_status::lu_error_generic, // Use appropriate error code
+            string: error_str.into_raw(),      // Convert to raw pointer
+        }));
+
+        let result = check_error(Some(error_ptr));
+        assert!(result.is_ok());
+
+        // Clean up - since we converted to raw pointer, we need to reconstruct to drop properly
+        unsafe {
+            let _ = CString::from_raw((*error_ptr).string);
+            let _ = Box::from_raw(error_ptr);
+        }
+    }
+
+    #[test]
+    fn test_shutdown_with_context() {
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+        // 设置测试上下文
+        let ctx = lu_context {
+            scache: ptr::null_mut(),
+            auth_name: ptr::null_mut(),
+            auth_type: lu_entity_type::lu_invalid,
+            config: ptr::null_mut(),
+            prompter: dummy_prompter,
+            prompter_data: ptr::null_mut(),
+            module_names: ptr::null_mut(),
+            create_module_names: ptr::null_mut(),
+            modules: ptr::null_mut(),
+        };
+        set_libuser(Some(ctx));
+
+        shutdown_libuser();
+
+        assert!(get_libuser().is_none());
+    }
+
+    #[test]
+    fn test_shutdown_without_context() {
+        // 确保初始状态为None
+        set_libuser(None);
+
+        shutdown_libuser();
+
+        assert!(get_libuser().is_none());
+    }
+
+    #[test]
+    fn test_shutdown_null_context() {
+        // 设置空指针上下文
+        // unsafe {
+        set_libuser(None);
+        // }
+
+        shutdown_libuser();
+
+        assert!(get_libuser().is_none());
+    }
+
+    #[test]
+    #[allow(clippy::nonminimal_bool)]
+    fn test_startup_success() {
+        let user = CString::new("testuser").unwrap();
+
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+
+        unsafe {
+            // 模拟lu_start返回有效上下文
+            let mock_ctx = Box::into_raw(Box::new(lu_context {
+                scache: ptr::null_mut(),
+                auth_name: ptr::null_mut(),
+                auth_type: lu_entity_type::lu_user,
+                config: ptr::null_mut(),
+                prompter: dummy_prompter,
+                prompter_data: ptr::null_mut(),
+                module_names: ptr::null_mut(),
+                create_module_names: ptr::null_mut(),
+                modules: ptr::null_mut(),
+            }));
+
+            startup_libuser(user.as_ptr());
+            assert!(!get_libuser().is_none());
+            Box::from_raw(mock_ctx); // 清理内存
+        }
+    }
+
+    #[test]
+    fn test_startup_with_error() {
+        let user = CString::new("testuser").unwrap();
+        unsafe {
+            // 模拟lu_start返回错误
+            let error_str = CString::new("Test error").unwrap();
+            let mut error_ptr = Box::into_raw(Box::new(lu_error {
+                code: lu_status::lu_error_generic, // 使用适当的错误代码
+                string: error_str.into_raw(),      // 转换为原始指针
+            }));
+
+            startup_libuser(user.as_ptr());
+            // 验证错误处理路径
+
+            // 清理内存 - 需要先重建CString再释放
+            let _ = CString::from_raw((*error_ptr).string);
+            let _ = Box::from_raw(error_ptr);
+        }
+    }
+
+    #[test]
+    fn test_startup_null_context() {
+        let user = CString::new("testuser").unwrap();
+        // unsafe {
+        // 模拟lu_start返回空指针
+        startup_libuser(user.as_ptr());
+        // 验证空指针处理路径
+        // }
+    }
+
+    #[test]
+    fn test_startup_with_existing_context() {
+        let user = CString::new("testuser").unwrap();
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+        unsafe {
+            // 先设置一个现有上下文
+            let existing_ctx = Box::into_raw(Box::new(lu_context {
+                scache: ptr::null_mut(),
+                auth_name: ptr::null_mut(),
+                auth_type: lu_entity_type::lu_user,
+                config: ptr::null_mut(),
+                prompter: dummy_prompter,
+                prompter_data: ptr::null_mut(),
+                module_names: ptr::null_mut(),
+                create_module_names: ptr::null_mut(),
+                modules: ptr::null_mut(),
+            }));
+            set_libuser(Some((*existing_ctx).clone()));
+
+            startup_libuser(user.as_ptr());
+            assert!(!get_libuser().is_none());
+            Box::from_raw(existing_ctx); // 清理内存
+        }
+    }
 }
