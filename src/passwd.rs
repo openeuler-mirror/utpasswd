@@ -589,3 +589,142 @@ fn main() {
 
     //
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unnecessary_cast)]
+    use super::*;
+    // use clap::{Arg, Command};
+    use libc::passwd;
+    use libc::EACCES;
+    use std::ffi::{CStr, CString};
+    use std::os::raw::{c_int, c_void};
+    // use std::process;
+    use std::ptr;
+
+    pub const PAM_TEXT_INFO: c_int = 4;
+
+    #[test]
+    fn test_stdin_conv_with_zero_messages() {
+        let result = stdin_conv(0, ptr::null(), ptr::null_mut(), ptr::null_mut());
+        assert_eq!(result, PAM_CONV_ERR);
+    }
+
+    #[test]
+    fn test_stdin_conv_with_null_appdata() {
+        let cstr = CString::new("test").unwrap();
+        let msg = pam_message {
+            msg_style: PAM_PROMPT_ECHO_OFF as i32,
+            msg: cstr.as_ptr(),
+        };
+        let msg_ptr = &msg as *const pam_message;
+        let msg_arr = &msg_ptr as *const *const pam_message;
+
+        let mut response: *mut pam_response = ptr::null_mut();
+
+        let result = stdin_conv(
+            1,
+            msg_arr,
+            &mut response as *mut *mut pam_response,
+            ptr::null_mut(),
+        );
+        assert_eq!(result, PAM_SUCCESS);
+
+        unsafe {
+            assert!(!(*response).resp.is_null());
+            let resp_str = CStr::from_ptr((*response).resp).to_str().unwrap();
+            assert_eq!(resp_str, "");
+        }
+    }
+
+    #[test]
+    fn test_stdin_conv_with_appdata() {
+        let cstr = CString::new("test").unwrap();
+        let msg = pam_message {
+            msg_style: PAM_PROMPT_ECHO_OFF as i32,
+            msg: cstr.as_ptr(),
+        };
+        let msg_ptr = &msg as *const pam_message;
+        let msg_arr = &msg_ptr as *const *const pam_message;
+
+        let mut response: *mut pam_response = ptr::null_mut();
+        let appdata = CString::new("password").unwrap();
+
+        let result = stdin_conv(
+            1,
+            msg_arr,
+            &mut response as *mut *mut pam_response,
+            appdata.as_ptr() as *mut c_void,
+        );
+        assert_eq!(result, PAM_SUCCESS);
+
+        unsafe {
+            assert!(!(*response).resp.is_null());
+            let resp_str = CStr::from_ptr((*response).resp).to_str().unwrap();
+            assert_eq!(resp_str, "password");
+        }
+    }
+
+    #[test]
+    fn test_stdin_conv_with_non_echo_off() {
+        let cstr = CString::new("test").unwrap();
+        let msg = pam_message {
+            msg_style: PAM_TEXT_INFO as i32,
+            msg: cstr.as_ptr(),
+        };
+        let msg_ptr = &msg as *const pam_message;
+        let msg_arr = &msg_ptr as *const *const pam_message;
+
+        let mut response: *mut pam_response = ptr::null_mut();
+
+        let result = stdin_conv(
+            1,
+            msg_arr,
+            &mut response as *mut *mut pam_response,
+            ptr::null_mut(),
+        );
+        assert_eq!(result, PAM_SUCCESS);
+
+        unsafe {
+            assert!(!(*response).resp.is_null());
+            let resp_str = CStr::from_ptr((*response).resp).to_str().unwrap();
+            assert_eq!(resp_str, "");
+        }
+    }
+
+    #[test]
+    fn test_stdin_conv_with_multiple_messages() {
+        let cstr1 = CString::new("test1").unwrap();
+        let cstr2 = CString::new("test2").unwrap();
+        let msg1 = pam_message {
+            msg_style: PAM_PROMPT_ECHO_OFF as i32,
+            msg: cstr1.as_ptr(),
+        };
+        let msg2 = pam_message {
+            msg_style: PAM_TEXT_INFO as i32,
+            msg: cstr2.as_ptr(),
+        };
+
+        let msg_ptrs = [&msg1 as *const pam_message, &msg2 as *const pam_message];
+        let msg_arr = msg_ptrs.as_ptr();
+
+        let mut response: *mut pam_response = ptr::null_mut();
+        let appdata = CString::new("password").unwrap();
+
+        let result = stdin_conv(
+            2,
+            msg_arr,
+            &mut response as *mut *mut pam_response,
+            appdata.as_ptr() as *mut c_void,
+        );
+        assert_eq!(result, PAM_SUCCESS);
+
+        unsafe {
+            let resp1 = CStr::from_ptr((*response.add(0)).resp).to_str().unwrap();
+            assert_eq!(resp1, "password");
+
+            let resp2 = CStr::from_ptr((*response.add(1)).resp).to_str().unwrap();
+            assert_eq!(resp2, "");
+        }
+    }
+}
