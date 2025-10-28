@@ -51,7 +51,7 @@ pub const LU_HOMEPHONE: &str = "homePhone";
 pub const LU_EMAIL: &str = "mail";
 
 extern "C" {
-      // Function to get the error string from a lu_error pointer
+    // Function to get the error string from a lu_error pointer
     fn lu_strerror(error: *mut lu_error) -> *const c_char;
 
     // Function to free a lu_error pointer

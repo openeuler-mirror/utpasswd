@@ -12,6 +12,7 @@ use common::*;
 use libc::passwd;
 use libc::{c_int, c_void, getpwnam, getpwuid, time_t};
 use libc::{EAFNOSUPPORT, EINVAL, EPROTONOSUPPORT};
+use nix::unistd::getuid;
 use std::ffi::{CStr, CString, NulError}; // For C-style strings in Rust
                                          // use std::fmt::Arguments;
 use clap::{Arg, Command};
@@ -525,6 +526,178 @@ pub fn parse_args(args: &[String], min: &mut i64, max: &mut i64, warn: &mut i64,
             }
             e.exit();
         });
+
+    if matches.get_flag("help") {
+        let mut cmd = build_command();
+        println!("{}", cmd.render_help());
+        exit(0);
+    }
+    if matches.get_flag("usage") {
+        let mut cmd = build_command();
+        println!("{}", cmd.render_usage());
+        exit(0);
+    }
+
+    set_passwd_flags_value(Some(0));
+
+    if matches.get_flag("keep-tokens") {
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_KEEP));
+    }
+    if matches.get_flag("lock") {
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_LOCK));
+    }
+    if matches.get_flag("unlock") {
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_UNLOCK));
+    }
+    if matches.get_flag("expire") {
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_EXPIRE));
+    }
+    if matches.get_flag("status") {
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_STATUS));
+    }
+    if matches.get_flag("delete") {
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_DELETE));
+    }
+    if matches.get_flag("force") {
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_FORCE));
+    }
+    if matches.get_flag("stdin") {
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_STDIN));
+    }
+
+    if let Some(v) = matches.get_one::<i64>("minimum") {
+        *min = *v;
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_MIN));
+    }
+    if let Some(v) = matches.get_one::<i64>("maximum") {
+        *max = *v;
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_MAX));
+    }
+    if let Some(v) = matches.get_one::<i64>("warning") {
+        *warn = *v;
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_WARN));
+    }
+    if let Some(v) = matches.get_one::<i64>("inactive") {
+        *inact = *v;
+        set_passwd_flags_value(Some(get_passwd_flags_value().unwrap_or(0) | PASSWD_INACT));
+    }
+
+    if let Some(flags) = get_passwd_flags_value() {
+        if flags != 0 {
+            let mut tmp = flags & PASSWD_ROOT;
+            let mut count = 0;
+            while tmp != 0 {
+                if tmp & 0x01 != 0 {
+                    count += 1;
+                }
+                tmp >>= 1;
+            }
+            if count > 1 {
+                eprintln!(
+                    "{}: Only one of -l, -u, -d, -S may be specified.",
+                    get_progname_value().unwrap()
+                );
+                exit(-2);
+            }
+            if count > 0 {
+                tmp = flags & PASSWD_AGING;
+                if tmp != 0 {
+                    eprintln!(
+                        "{}: Cannot mix one of -l, -u, -d, -S and one of -i, -n, -w, -x.",
+                        get_progname_value().unwrap()
+                    );
+                    exit(-2);
+                }
+            }
+        }
+    }
+
+    if get_passwd_flags_value().unwrap_or(0) & !PASSWD_KEEP != 0 && getuid() != 0.into() {
+        eprintln!("Only root can do that.");
+        exit(-2);
+    }
+
+    set_username_value(None);
+    let extra_args: Vec<String> = matches
+        .get_many::<String>("other")
+        .map(|vals| vals.map(|s| s.to_string()).collect())
+        .unwrap_or_else(Vec::new);
+
+    // Filter out option arguments (those starting with -)
+    let extra_args: Vec<String> = extra_args
+        .into_iter()
+        .filter(|arg| !arg.starts_with('-'))
+        .collect();
+
+    if !extra_args.is_empty() {
+        if getuid() != 0.into() {
+            eprintln!(
+                "{}: Only root can specify a user name.",
+                get_progname_value().unwrap_or("passwd".to_string())
+            );
+            exit(-3);
+        } else {
+            set_username_value(Some(extra_args[0].clone()));
+            if get_username_value().unwrap().len() > MAX_USERNAMESIZE {
+                eprintln!(
+                    "{}: The user name supplied is too long.",
+                    get_progname_value().unwrap_or("passwd".to_string())
+                );
+                exit(-3);
+            }
+        }
+        // if extra_args.len() > 1 {
+        if extra_args.get(1).is_some() {
+            eprintln!(
+                "{}: Only one user name may be specified.",
+                get_progname_value().unwrap_or("passwd".to_string())
+            );
+            exit(-3);
+        }
+        // }
+    }
+
+    if get_passwd_flags_value().unwrap_or(0) & !PASSWD_KEEP != 0
+        && get_username_value().as_deref().unwrap_or("").is_empty()
+    {
+        eprintln!(
+            "{}: This option requires a user name.",
+            get_progname_value().unwrap_or("passwd".to_string())
+        );
+        exit(-2);
+    }
+
+    let mut pw: *mut passwd = std::ptr::null_mut();
+    if get_username_value().is_none() {
+        unsafe {
+            pw = getpwuid(getuid().into());
+        }
+        if pw.is_null() {
+            eprintln!(
+                "{}: Can not identify you!",
+                get_progname_value().unwrap_or("passwd".to_string())
+            );
+            exit(-3);
+        }
+        unsafe {
+            let username_cstr = CStr::from_ptr((*pw).pw_name);
+            let username_str = username_cstr.to_string_lossy().to_string();
+            set_username_value(Some(username_str));
+        }
+    } else {
+        unsafe {
+            let c_username = CString::new(get_username_value().unwrap()).unwrap();
+            pw = getpwnam(c_username.as_ptr());
+        }
+        if pw.is_null() {
+            eprintln!(
+                "{}: Unknown user name '{}'.",
+                get_progname_value().unwrap_or("passwd".to_string()),
+                get_username_value().unwrap()
+            );
+            exit(-4);
+        }
+    }
 }
 
 fn print_c_char_ptr(ptr: *mut c_char) {
