@@ -104,6 +104,51 @@ pub struct pam_conv {
     pub appdata_ptr: *mut c_void, // Equivalent to void* in C
 }
 
+impl pam_conv {
+    // Example function to set the conv function
+    pub fn set_conv_func(
+        &mut self,
+        func: extern "C" fn(
+            c_int,
+            *const *const pam_message,
+            *mut *mut pam_response,
+            *mut c_void,
+        ) -> c_int,
+    ) {
+        self.conv = Some(func);
+    }
+}
+#[derive(Copy, Clone)]
+#[repr(C)]
+struct pam_environ {
+    pub entries: c_int,         // the number of pointers available
+    pub requested: c_int,       // the number of pointers used (1 <= requested <= entries)
+    pub list: *mut *mut c_char, // the environment storage (a list)
+}
+#[derive(Copy, Clone)]
+#[repr(C)]
+struct pam_data {
+    pub name: *mut c_char,
+    pub data: *mut c_void,
+    pub cleanup:
+        Option<extern "C" fn(pamh: *mut pam_handle_t, data: *mut c_void, error_status: c_int)>,
+    pub next: *mut pam_data,
+}
+#[derive(Copy, Clone)]
+#[repr(C)]
+enum _pam_boolean {
+    PAM_FALSE = 0,
+    PAM_TRUE = 1,
+}
+#[derive(Copy, Clone)]
+#[repr(C)]
+struct pam_fail_delay {
+    pub set: _pam_boolean,
+    pub delay: c_int,
+    pub begin: time_t,
+    pub delay_fn_ptr: *const c_void,
+}
+
 pub type pam_handle_t = pam_handle;
 
 #[link(name = "audit")]
