@@ -1151,3 +1151,121 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::nonminimal_bool,
+        clippy::unnecessary_cast,
+        unused_must_use,
+        temporary_cstring_as_ptr,
+        clippy::unnecessary_cast
+    )]
+    use super::*;
+    // use crate::common::*;
+    use std::ffi::CString;
+    use std::ptr;
+
+    #[test]
+    fn test_equal_strings() {
+        assert_eq!(strncmp("hello", "hello", 5), 0);
+    }
+
+    #[test]
+    fn test_different_strings() {
+        assert!(strncmp("apple", "banana", 5) < 0);
+        assert!(strncmp("banana", "apple", 5) > 0);
+    }
+
+    #[test]
+    fn test_partial_comparison() {
+        assert_eq!(strncmp("hello", "hello world", 5), 0);
+        assert!(strncmp("apple", "application", 3) < 0);
+    }
+
+    #[test]
+    fn test_zero_length() {
+        assert_eq!(strncmp("any", "string", 0), 0);
+    }
+
+    #[test]
+    fn test_unicode_strings() {
+        assert_eq!(strncmp("中文", "中文", 2), 0);
+        assert!(strncmp("中文", "英文", 1) != 0);
+    }
+
+    #[test]
+    fn test_n_greater_than_length() {
+        assert_eq!(strncmp("short", "short", 10), 0);
+        assert!(strncmp("short", "longer", 10) < 0);
+    }
+
+    #[test]
+    fn test_option_to_ptr_with_some() {
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+
+        let context = lu_context {
+            scache: ptr::null_mut(),
+            auth_name: ptr::null_mut(),
+            auth_type: lu_entity_type::lu_invalid,
+            config: ptr::null_mut(),
+            prompter: dummy_prompter,
+            prompter_data: ptr::null_mut(),
+            module_names: ptr::null_mut(),
+            create_module_names: ptr::null_mut(),
+            modules: ptr::null_mut(),
+        };
+
+        let ptr = option_to_ptr(Some(context));
+        assert!(!ptr.is_null());
+        unsafe { Box::from_raw(ptr) }; // 回收内存
+    }
+
+    #[test]
+    fn test_option_to_ptr_with_none() {
+        let ptr = option_to_ptr(None);
+        assert!(ptr.is_null());
+    }
+
+    #[test]
+    fn test_ptr_validity_after_conversion() {
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+
+        let context = lu_context {
+            scache: ptr::null_mut(),
+            auth_name: ptr::null_mut(),
+            auth_type: lu_entity_type::lu_invalid,
+            config: ptr::null_mut(),
+            prompter: dummy_prompter,
+            prompter_data: ptr::null_mut(),
+            module_names: ptr::null_mut(),
+            create_module_names: ptr::null_mut(),
+            modules: ptr::null_mut(),
+        };
+
+        let ptr = option_to_ptr(Some(context));
+        unsafe {
+            assert_eq!((*ptr).auth_type, lu_entity_type::lu_invalid);
+            Box::from_raw(ptr); // 回收内存
+        }
+    }
+
+    #[test]
+    fn test_check_error_with_null() {
+        assert!(check_error(None).is_ok());
+    }
+}
