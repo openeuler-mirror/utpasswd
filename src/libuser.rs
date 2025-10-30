@@ -1268,4 +1268,98 @@ mod tests {
     fn test_check_error_with_null() {
         assert!(check_error(None).is_ok());
     }
+
+    #[test]
+    fn test_pwdb_lock_password_success() {
+        let username_test = CString::new("testuser").unwrap();
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+        unsafe {
+            // 模拟成功查找和锁定
+            let mock_ctx = Box::into_raw(Box::new(lu_context {
+                scache: ptr::null_mut(),
+                auth_name: ptr::null_mut(),
+                auth_type: lu_entity_type::lu_user,
+                config: ptr::null_mut(),
+                prompter: dummy_prompter,
+                prompter_data: ptr::null_mut(),
+                module_names: ptr::null_mut(),
+                create_module_names: ptr::null_mut(),
+                modules: ptr::null_mut(),
+            }));
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_lock_password(username_test.as_ptr()), 0);
+            Box::from_raw(mock_ctx); // 清理内存
+        }
+    }
+
+    #[test]
+    fn test_pwdb_lock_password_lookup_failure() {
+        let username_test = CString::new("nonexist").unwrap();
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+
+        unsafe {
+            // 模拟查找失败
+            let mock_ctx = Box::into_raw(Box::new(lu_context {
+                scache: ptr::null_mut(),
+                auth_name: ptr::null_mut(),
+                auth_type: lu_entity_type::lu_user,
+                config: ptr::null_mut(),
+                prompter: dummy_prompter,
+                prompter_data: ptr::null_mut(),
+                module_names: ptr::null_mut(),
+                create_module_names: ptr::null_mut(),
+                modules: ptr::null_mut(),
+            }));
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_lock_password(username_test.as_ptr()), 1);
+            Box::from_raw(mock_ctx); // 清理内存
+        }
+    }
+
+    #[test]
+    fn test_pwdb_lock_password_lock_failure() {
+        let username_test = CString::new("lockeduser").unwrap();
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+        unsafe {
+            // 模拟查找成功但锁定失败
+            let mock_ctx = Box::into_raw(Box::new(lu_context {
+                scache: ptr::null_mut(),
+                auth_name: ptr::null_mut(),
+                auth_type: lu_entity_type::lu_user,
+                config: ptr::null_mut(),
+                prompter: dummy_prompter,
+                prompter_data: ptr::null_mut(),
+                module_names: ptr::null_mut(),
+                create_module_names: ptr::null_mut(),
+                modules: ptr::null_mut(),
+            }));
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_lock_password(username_test.as_ptr()), 1);
+            Box::from_raw(mock_ctx); // 清理内存
+        }
+    }
 }
