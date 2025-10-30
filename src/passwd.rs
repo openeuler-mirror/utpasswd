@@ -151,21 +151,59 @@ struct pam_fail_delay {
 
 pub type pam_handle_t = pam_handle;
 
+#[link(name = "selinux_utils")]
 #[link(name = "audit")]
+#[link(name = "util")]
+#[link(name = "user")]
 #[link(name = "gobject-2.0")]
 #[link(name = "glib-2.0")]
 #[link(name = "pam")]
 #[link(name = "pam_misc")]
 extern "C" {
+    // C standard library functions (from stdio.h)
+    pub fn audit_open() -> libc::c_int;
+    pub fn __errno_location() -> *mut libc::c_int;
+    pub fn audit_log_acct_message(
+        audit_fd_0: libc::c_int,
+        type_0: libc::c_int,
+        pgname: *const libc::c_char,
+        op: *const libc::c_char,
+        name: *const libc::c_char,
+        id: libc::c_uint,
+        host: *const libc::c_char,
+        addr: *const libc::c_char,
+        tty: *const libc::c_char,
+        result: libc::c_int,
+    ) -> libc::c_int;
     pub fn strdup(_: *const libc::c_char) -> *mut libc::c_char;
+
+    pub fn audit_log_user_avc_message(
+        audit_fd: c_int,
+        type_: c_int,
+        message: *const c_char,
+        param1: *const c_char,
+        param2: *const c_char,
+        param3: *const c_char,
+        result: c_int,
+    ) -> c_int;
+    pub fn selinux_init(fd: libc::c_int);
+    pub fn selinux_check_root() -> libc::c_int;
+    pub fn pam_start(
+        service_name: *const c_char,
+        user: *const c_char,
+        pam_conversation: *const pam_conv,
+        pamh: *mut *mut pam_handle_t,
+    ) -> c_int;
+    pub fn pam_strerror(pamh: *mut pam_handle_t, errnum: c_int) -> *const c_char;
+    pub fn pam_set_item(pamh: *mut pam_handle_t, item_type: c_int, item: *const c_void) -> c_int;
+    pub fn pam_end(pamh: *mut pam_handle_t, pam_status: c_int) -> c_int;
+    pub fn pam_chauthtok(pamh: *mut pam_handle_t, flags: c_int) -> c_int;
     pub fn misc_conv(
         num_msg: c_int,
         msgm: *const *const pam_message,
         response: *mut *mut pam_response,
         appdata_ptr: *mut c_void,
     ) -> c_int;
-    pub fn __errno_location() -> *mut libc::c_int;
-    pub fn audit_open() -> libc::c_int;
 }
 
 #[no_mangle]
@@ -764,6 +802,7 @@ unsafe fn is_recoverable_error() -> bool {
     err == EINVAL || err == EPROTONOSUPPORT || err == EAFNOSUPPORT
 }
 
+#[allow(unused_variables, clippy::manual_strip, temporary_cstring_as_ptr)]
 fn main() {
     // Handle co
     // Define the variables
@@ -805,7 +844,429 @@ fn main() {
 
     parse_args(&args, &mut min, &mut max, &mut warn, &mut inact);
 
-    //
+    unsafe {
+        let username_cstr = match get_username_value() {
+            Some(ref user) => CString::new(user.as_str()).expect("CString::new failed"), // If Some, convert to CString
+            None => {
+                eprintln!("Username is None.");
+                process::exit(-4);
+            }
+        };
+        //eprintln!(
+        //    "{:?} :Changing password for {:?}.",
+        //    get_progname_value().unwrap(),
+        //    username_cstr
+        //);
+        // Now you can use `username_cstr` safely
+        // println!("Username as CString: {:?}", username_cstr);
+
+        let pwd = getpwnam(username_cstr.as_ptr());
+        if pwd.is_null() {
+            eprintln!(
+                " '{}' Unknown user name '{}'.",
+                get_progname_value().unwrap(),
+                get_username_value().unwrap()
+            );
+            process::exit(-4);
+        } else {
+            // 在这里可以使用 pwd 指针访问用户信息
+            // 例如：(*pwd).pw_uid, (*pwd).pw_gid, etc.
+            //println!("User found!");
+        }
+        // eprintln!("----------pwd = {:?}.", pwd);
+
+        selinux_init(audit_fd);
+
+        // Check if the SELinux is denying access
+        if selinux_check_root() != 0 {
+            eprintln!(
+                "{}: SELinux denying access due to security policy.",
+                get_progname_value().unwrap()
+            );
+
+            // Logging the message to audit (pseudo function call)
+            // Assuming audit_log_acct_message is a valid function in your context
+            audit_log_acct_message(
+                audit_fd,
+                AUDIT_USER_CHAUTHTOK,
+                ptr::null(),
+                CString::new("attempted-to-change-password")
+                    .expect("CString::new failed")
+                    .as_ptr(),
+                ptr::null(),
+                (*pwd).pw_uid,
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                0,
+            );
+            process::exit(1);
+        }
+
+        if get_passwd_flags_value().unwrap() & PASSWD_LOCK != 0 {
+            eprintln!(
+                "Locking password for user  {}",
+                username_cstr.to_string_lossy()
+            );
+            retval =
+                libuser::pwdb_lock_password(option_to_c_char_safe(get_username_value()).unwrap());
+            if retval != 0 {
+                eprintln!(
+                    "{} : Error (password not set?)",
+                    get_progname_value().unwrap(),
+                );
+            } else {
+                eprintln!("{} : Success", get_progname_value().unwrap());
+            }
+            audit_log_acct_message(
+                audit_fd,
+                AUDIT_ACCT_LOCK,
+                ptr::null(),
+                CString::new("locked-password")
+                    .expect("CString::new failed")
+                    .as_ptr(),
+                ptr::null(),
+                (*pwd).pw_uid,
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                if retval == 0 { 1 } else { 0 },
+            );
+            process::exit(1);
+        }
+        if get_passwd_flags_value().unwrap() & PASSWD_UNLOCK != 0 {
+            eprintln!(
+                "Unlocking password for user  {}",
+                username_cstr.to_string_lossy()
+            );
+            retval = libuser::pwdb_unlock_password(
+                option_to_c_char_safe(get_username_value()).unwrap(),
+                get_passwd_flags_value().unwrap() & PASSWD_FORCE,
+            );
+            if retval == 0 {
+                eprintln!("{} : Success", get_progname_value().unwrap());
+            } else if retval == -2 {
+                eprintln!(
+                    "{} : Unsafe operation (use -f to force)",
+                    get_progname_value().unwrap(),
+                );
+            } else {
+                eprintln!(
+                    "{} : Error (password not set?)",
+                    get_progname_value().unwrap()
+                );
+            }
+            audit_log_acct_message(
+                audit_fd,
+                AUDIT_ACCT_UNLOCK,
+                ptr::null(),
+                CString::new("unlocked-password")
+                    .expect("CString::new failed")
+                    .as_ptr(),
+                ptr::null(),
+                (*pwd).pw_uid,
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                if retval == 0 { 1 } else { 0 },
+            );
+            process::exit(1);
+        }
+
+        if get_passwd_flags_value().unwrap() & PASSWD_EXPIRE != 0 {
+            eprintln!(
+                "Expiring password for user  {}",
+                username_cstr.to_string_lossy()
+            );
+            retval = libuser::pwdb_update_aging(
+                option_to_c_char_safe(get_username_value()).unwrap(),
+                -2,
+                -2,
+                -2,
+                -2,
+                0,
+            );
+            if retval == 0 {
+                eprintln!("{} : Success", get_progname_value().unwrap());
+            } else {
+                eprintln!("{} : Error", get_progname_value().unwrap());
+            }
+            audit_log_acct_message(
+                audit_fd,
+                AUDIT_USER_MGMT,
+                ptr::null(),
+                CString::new("expired-password")
+                    .expect("CString::new failed")
+                    .as_ptr(),
+                ptr::null(),
+                (*pwd).pw_uid,
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                if retval == 0 { 1 } else { 0 },
+            );
+            process::exit(1);
+        }
+
+        if get_passwd_flags_value().unwrap() & PASSWD_DELETE != 0 {
+            eprintln!(
+                "Removing password for user  {}",
+                username_cstr.to_string_lossy()
+            );
+            retval =
+                libuser::pwdb_clear_password(option_to_c_char_safe(get_username_value()).unwrap());
+            if retval == 0 {
+                eprintln!("{} : Success", get_progname_value().unwrap());
+            } else {
+                eprintln!("{} : Error", get_progname_value().unwrap());
+            }
+            audit_log_acct_message(
+                audit_fd,
+                AUDIT_USER_CHAUTHTOK,
+                ptr::null(),
+                CString::new("expired-password")
+                    .expect("CString::new failed")
+                    .as_ptr(),
+                ptr::null(),
+                (*pwd).pw_uid,
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                if retval == 0 { 1 } else { 0 },
+            );
+            process::exit(1);
+        }
+
+        if get_passwd_flags_value().unwrap() & PASSWD_STATUS != 0 {
+            retval =
+                libuser::pwdb_display_status(option_to_c_char_safe(get_username_value()).unwrap());
+            if retval == 0 {
+                //eprintln!("{} : Success", get_progname_value().unwrap());
+            } else {
+                eprintln!("{} : Error", get_progname_value().unwrap());
+            }
+            process::exit(1);
+        }
+
+        if get_passwd_flags_value().unwrap() & PASSWD_AGING != 0 {
+            let mut aubuf: [c_char; PATH_MAX as usize] = [0; PATH_MAX as usize];
+            eprintln!(
+                "Adjusting password for user  {}",
+                username_cstr.to_string_lossy()
+            );
+            retval = libuser::pwdb_update_aging(
+                option_to_c_char_safe(get_username_value()).unwrap(),
+                min as libc::c_long,
+                max as libc::c_long,
+                warn as libc::c_long,
+                inact as libc::c_long,
+                -2 as libc::c_long,
+            );
+            if retval == 0 {
+                eprintln!("{} : Success", get_progname_value().unwrap());
+            } else {
+                eprintln!("{} : Error", get_progname_value().unwrap());
+            }
+            let formatted_string = format!(
+                "changed-password-aging min={} max={} warn={} inact={}",
+                min, max, warn, inact
+            );
+            let formatted_bytes = formatted_string.as_bytes();
+            let copy_len = std::cmp::min(formatted_bytes.len(), PATH_MAX as usize - 1);
+            for i in 0..copy_len {
+                aubuf[i] = formatted_bytes[i] as c_char;
+            }
+            aubuf[copy_len] = 0;
+
+            audit_log_acct_message(
+                audit_fd,
+                AUDIT_USER_MGMT,
+                ptr::null(),
+                aubuf.as_ptr(),
+                ptr::null(),
+                (*pwd).pw_uid,
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                if retval == 0 { 1 } else { 0 },
+            );
+            process::exit(1);
+        }
+        eprintln!(
+            "Changing password for user {}",
+            username_cstr.to_string_lossy()
+        );
+
+        if get_passwd_flags_value().unwrap() & PASSWD_STDIN != 0 {
+            let mut new_password = vec![0u8; PAM_MAX_RESP_SIZE]; // Use a vector for dynamic size
+                                                                 // Read from stdin
+                                                                 // let mut new_password = get_new_password();
+            let mut stdin = io::stdin();
+            let bytes_read = match stdin.read(&mut new_password) {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    eprintln!(
+                        "{}: error reading from stdin: {}",
+                        get_progname_value().unwrap(),
+                        e
+                    );
+                    process::exit(1);
+                }
+            };
+            // eprintln!("Changing password for user1111111 ");
+            // Check if the read exceeds the buffer size (PAM_MAX_RESP_SIZE)
+            if bytes_read == PAM_MAX_RESP_SIZE {
+                // Check if the last character is a newline
+                if new_password[bytes_read - 1] != b'\n' {
+                    eprintln!(
+                        "{}: password too long, maximum is {}",
+                        get_progname_value().unwrap(),
+                        PAM_MAX_RESP_SIZE - 1
+                    );
+                    process::exit(1);
+                }
+            }
+
+            // Null-terminate the string
+            let mut password_string = String::from_utf8_lossy(&new_password[..bytes_read])
+                .to_string()
+                .trim_end_matches('\n')
+                .to_string();
+
+            // Find the position of the newline character
+            if let Some(pos) = password_string.find('\n') {
+                // Remove the newline character by truncating the string at the found position
+                password_string.truncate(pos);
+            }
+            // Print the password for testing (you can remove this in a production scenario)
+            // println!("Password is: {}", password_string);
+
+            conv.conv = Some(stdin_conv);
+            // let c_str = CString::new(password_string).unwrap();
+            set_new_password(Some(password_string));
+            // Allocate memory for appdata_ptr (mimicking strdup behavior in Rust)
+            // conv.appdata_ptr = c_str.into_raw() as *mut c_void; // Store the raw pointer for FFI
+            // Assuming `get_new_password()` returns an `Option<String>`
+            let password_option: Option<String> = get_new_password();
+
+            // Convert the password to a raw pointer
+            let raw_ptr: *mut c_void = match password_option {
+                Some(password) => {
+                    // Convert String to CString
+                    let c_string =
+                        CString::new(password).expect("Failed to convert String to CString");
+                    // Get a raw pointer and leak it (to avoid deallocation)
+                    c_string.into_raw() as *mut c_void
+                }
+                None => std::ptr::null_mut(), // Handle the None case
+            };
+
+            conv.appdata_ptr = raw_ptr; // Store the raw pointer for FFI
+                                        // println!("appdata_ptr: {:?}", conv.appdata_ptr);
+        }
+
+        let current_username = option_to_c_char_safe(get_username_value()).unwrap();
+
+        retval = pam_start(
+            CString::new("utpasswd").unwrap().as_ptr() as *const c_char,
+            current_username,
+            addr_of!(conv),
+            &mut pamh,
+        );
+
+        if retval != PAM_SUCCESS {
+            let err_msg = {
+                let err_ptr = pam_strerror(pamh, retval);
+                // CString::from_raw(err_ptr as *mut c_char)
+                //     .into_string()
+                //     .unwrap_or_else(|_| "Unknown error".to_string())
+                c_char_to_string(err_ptr).unwrap()
+            };
+            eprintln!(
+                "{}: unable to start pam: {}",
+                get_progname_value().unwrap(),
+                err_msg
+            );
+            exit(1);
+        }
+
+        // eprintln!("Changing password for user33333 retval = {}", retval);
+        // Handle tty
+        ttyn = libc::ttyname(0); // Get the tty name for stdin (file descriptor 0)
+                                 // eprintln!("Changing password for user3333344444 ttyn =");
+                                 // print_c_char_ptr(ttyn);
+        if !ttyn.is_null() {
+            let mut ttyn_str = std::ffi::CStr::from_ptr(ttyn).to_str().unwrap();
+            if ttyn_str.starts_with("/dev/") {
+                tty_name = CString::new(ttyn_str[5..].to_string()).unwrap().into_raw();
+            // Skip "/dev/" prefix
+            } else {
+                tty_name = CString::new(ttyn_str).unwrap().into_raw();
+            }
+            // eprintln!("Changing password for user44444 tty_name = ");
+            // print_c_char_ptr(tty_name);
+            retval = pam_set_item(pamh, PAM_TTY as libc::c_int, tty_name as *const c_void);
+            // eprintln!("Changing password for user4444455555 retval = {}", retval);
+            if retval != PAM_SUCCESS {
+                let err_msg = {
+                    let err_ptr = pam_strerror(pamh, retval);
+                    CString::from_raw(err_ptr as *mut c_char)
+                        .into_string()
+                        .unwrap_or_else(|_| "Unknown error".to_string())
+                };
+                eprintln!(
+                    "{}: unable to set tty for pam: {}",
+                    get_progname_value().unwrap(),
+                    err_msg
+                );
+                pam_end(pamh, retval);
+                exit(1);
+            }
+        }
+
+        // eprintln!("Changing password for user777777777 retval = ");
+        // Change authentication token if needed
+        retval = pam_chauthtok(
+            pamh,
+            if get_passwd_flags_value().unwrap() & PASSWD_KEEP != 0 {
+                PAM_CHANGE_EXPIRED_AUTHTOK as libc::c_int
+            } else {
+                0 as libc::c_int
+            },
+        );
+        // eprintln!(
+        //     "Changing password for user555 retval = {} PAM_SUCCESS = {}   bool= {}",
+        //     retval,
+        //     PAM_SUCCESS,
+        //     get_passwd_flags_value().unwrap() & PASSWD_KEEP
+        // );
+
+        if retval == PAM_SUCCESS {
+            // Successfully updated authentication token
+            retval = pam_end(pamh, PAM_SUCCESS);
+            if get_passwd_flags_value().unwrap() & PASSWD_KEEP != 0 {
+                println!(
+                    "{}: expired authentication tokens updated successfully.",
+                    get_progname_value().unwrap()
+                );
+            } else {
+                println!(
+                    "{}: all authentication tokens updated successfully.",
+                    get_progname_value().unwrap()
+                );
+            }
+            retval = 0;
+        } else {
+            // Error occurred during token update
+            let err_msg = {
+                let err_ptr = pam_strerror(pamh, retval);
+                c_char_to_string(err_ptr).unwrap()
+            };
+            eprintln!("{}: {}", get_progname_value().unwrap(), err_msg);
+            pam_end(pamh, retval);
+            retval = 1;
+        }
+    }
 }
 
 #[cfg(test)]
