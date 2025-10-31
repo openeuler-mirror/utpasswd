@@ -4,9 +4,10 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-use crate::common::*;
+extern crate chrono;
+extern crate glib;
 extern crate gobject_sys;
-
+use crate::common::*;
 use gobject_sys::{G_TYPE_INT64, G_TYPE_LONG, G_TYPE_STRING};
 use libc::{localtime_r, strftime, time_t};
 use std::ffi::{CStr, CString};
@@ -14,6 +15,80 @@ use std::os::raw::{c_char, c_int, c_longlong, c_void};
 use std::process::exit;
 use std::ptr;
 use std::str::FromStr;
+
+// #[link(name = "user")]
+// #[link(name = "gobject-2.0")]
+// #[link(name = "glib-2.0")]
+
+// Define the function pointer type for `lu_prompt_fn`
+pub type lu_prompt_fn = unsafe extern "C" fn(
+    prompts: *mut lu_prompt,
+    count: c_int,
+    callback_data: *mut c_void,
+    error: *mut *mut lu_error,
+) -> bool;
+
+extern "C" {
+    fn g_free(mem: gpointer);
+    fn lu_ent_new() -> *mut lu_ent;
+    fn lu_ent_free(ent: *mut lu_ent);
+    fn lu_ent_get(ent: *mut lu_ent, attribute: *const libc::c_char) -> *mut GValueArray;
+    fn lu_ent_get_first_value_strdup(
+        ent: *mut lu_ent,
+        attribute: *const libc::c_char,
+    ) -> *mut libc::c_char;
+    fn lu_ent_set_string(ent: *mut lu_ent, attr: *const libc::c_char, value: *const libc::c_char);
+    fn lu_ent_set_long(ent: *mut lu_ent, attr: *const libc::c_char, value: libc::c_long);
+    fn lu_strerror(error: *mut lu_error) -> *const libc::c_char;
+    fn lu_error_free(error: *mut *mut lu_error);
+    fn lu_prompt_console(
+        prompts: *mut lu_prompt,
+        count: libc::c_int,
+        callback_data: gpointer,
+        error: *mut *mut lu_error,
+    ) -> bool;
+    fn lu_start(
+        authname: *const libc::c_char,
+        auth_type: lu_entity_type,
+        modules: *const libc::c_char,
+        create_modules: *const libc::c_char,
+        prompter: Option<lu_prompt_fn>,
+        callback_data: gpointer,
+        error: *mut *mut lu_error,
+    ) -> *mut lu_context;
+    fn lu_end(context: *mut lu_context);
+    fn lu_user_lookup_name(
+        context: *mut lu_context,
+        name: *const libc::c_char,
+        ent: *mut lu_ent,
+        error: *mut *mut lu_error,
+    ) -> gboolean;
+    fn lu_user_modify(
+        context: *mut lu_context,
+        ent: *mut lu_ent,
+        error: *mut *mut lu_error,
+    ) -> gboolean;
+    fn lu_user_lock(
+        context: *mut lu_context,
+        ent: *mut lu_ent,
+        error: *mut *mut lu_error,
+    ) -> gboolean;
+    fn lu_user_unlock(
+        context: *mut lu_context,
+        ent: *mut lu_ent,
+        error: *mut *mut lu_error,
+    ) -> gboolean;
+    fn lu_user_removepass(
+        context: *mut lu_context,
+        ent: *mut lu_ent,
+        error: *mut *mut lu_error,
+    ) -> gboolean;
+    fn dcgettext(
+        __domainname: *const libc::c_char,
+        __msgid: *const libc::c_char,
+        __category: libc::c_int,
+    ) -> *mut libc::c_char;
+}
 
 // Attributes carried by all user structures.
 pub const LU_USERNAME: &str = "pw_name";
@@ -49,74 +124,6 @@ pub const LU_ROOMNUMBER: &str = "roomNumber";
 pub const LU_TELEPHONENUMBER: &str = "telephoneNumber";
 pub const LU_HOMEPHONE: &str = "homePhone";
 pub const LU_EMAIL: &str = "mail";
-
-extern "C" {
-    // Function to get the error string from a lu_error pointer
-    fn lu_strerror(error: *mut lu_error) -> *const c_char;
-
-    // Function to free a lu_error pointer
-    fn lu_error_free(error: *mut *mut lu_error);
-
-    fn lu_end(context: *mut lu_context);
-    fn lu_ent_set_long(ent: *mut lu_ent, attr: *const libc::c_char, value: libc::c_long);
-    fn lu_start(
-        authname: *const libc::c_char,
-        auth_type: lu_entity_type,
-        modules: *const libc::c_char,
-        create_modules: *const libc::c_char,
-        prompter: Option<lu_prompt_fn>,
-        callback_data: gpointer,
-        error: *mut *mut lu_error,
-    ) -> *mut lu_context;
-    fn lu_ent_get(ent: *mut lu_ent, attribute: *const libc::c_char) -> *mut GValueArray;
-    fn lu_ent_get_first_value_strdup(
-        ent: *mut lu_ent,
-        attribute: *const libc::c_char,
-    ) -> *mut libc::c_char;
-    fn lu_prompt_console(
-        prompts: *mut lu_prompt,
-        count: libc::c_int,
-        callback_data: gpointer,
-        error: *mut *mut lu_error,
-    ) -> bool;
-    fn lu_user_modify(
-        context: *mut lu_context,
-        ent: *mut lu_ent,
-        error: *mut *mut lu_error,
-    ) -> gboolean;
-    fn lu_ent_new() -> *mut lu_ent;
-    fn lu_ent_free(ent: *mut lu_ent);
-    fn lu_ent_set_string(ent: *mut lu_ent, attr: *const libc::c_char, value: *const libc::c_char);
-    fn lu_user_lock(
-        context: *mut lu_context,
-        ent: *mut lu_ent,
-        error: *mut *mut lu_error,
-    ) -> gboolean;
-    fn lu_user_lookup_name(
-        context: *mut lu_context,
-        name: *const libc::c_char,
-        ent: *mut lu_ent,
-        error: *mut *mut lu_error,
-    ) -> gboolean;
-    fn lu_user_unlock(
-        context: *mut lu_context,
-        ent: *mut lu_ent,
-        error: *mut *mut lu_error,
-    ) -> gboolean;
-    fn lu_user_removepass(
-        context: *mut lu_context,
-        ent: *mut lu_ent,
-        error: *mut *mut lu_error,
-    ) -> gboolean;
-}
-
-// Define the function pointer type for `lu_prompt_fn`
-pub type lu_prompt_fn = unsafe extern "C" fn(
-    prompts: *mut lu_prompt,
-    count: c_int,
-    callback_data: *mut c_void,
-    error: *mut *mut lu_error,
-) -> bool;
 
 pub fn strncmp(s1: &str, s2: &str, n: usize) -> i32 {
     let len1 = s1.len();
@@ -163,10 +170,8 @@ pub fn check_error(x: Option<*mut lu_error>) -> Result<(), i32> {
             }
         };
         // Print the error message
-        unsafe {
-            let progname_name = get_progname_value().unwrap_or_else(|| "utpasswd".to_string());
-            lu_error_free(&mut error_ptr);
-        };
+        let progname_name = get_progname_value().unwrap_or_else(|| "utpasswd".to_string());
+        unsafe { lu_error_free(&mut error_ptr) };
     }
     Ok(())
 }
@@ -275,6 +280,12 @@ pub fn pwdb_lock_password(username_c: *const c_char) -> c_int {
     retval
 }
 
+#[allow(
+    clippy::collapsible_if,
+    clippy::print_literal,
+    clippy::to_string_in_format_args,
+    temporary_cstring_as_ptr
+)]
 pub fn pwdb_unlock_password(username_c: *const c_char, force: c_int) -> c_int {
     let mut retval: c_int = 1;
     let mut ent: *mut lu_ent;
@@ -354,6 +365,15 @@ pub fn pwdb_unlock_password(username_c: *const c_char, force: c_int) -> c_int {
     retval
 }
 
+/* Try to remove a user's password.  Note that some of the underlying modules
+ * libuser uses don't support this. */
+#[allow(
+    clippy::collapsible_if,
+    clippy::print_literal,
+    clippy::to_string_in_format_args,
+    clippy::get_first,
+    temporary_cstring_as_ptr
+)]
 pub fn pwdb_clear_password(username_c: *const c_char) -> c_int {
     let mut retval: c_int = 1;
     let mut ent: *mut lu_ent;
@@ -648,6 +668,8 @@ pub fn pwdb_display_status(username_c: *const c_char) -> libc::c_int {
     retval
 }
 
+// pwdb_update_gecos 函数的 Rust 实现
+#[allow(clippy::unnecessary_cast, temporary_cstring_as_ptr, unused_must_use)]
 pub fn pwdb_update_gecos(username_c: *const libc::c_char, gecos: *const c_char) -> i32 {
     let mut retval = 1;
     let mut ent: *mut lu_ent = ptr::null_mut();
@@ -1150,124 +1172,6 @@ mod tests {
             Box::from_raw(existing_ctx); // 清理内存
         }
     }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(
-        clippy::nonminimal_bool,
-        clippy::unnecessary_cast,
-        unused_must_use,
-        temporary_cstring_as_ptr,
-        clippy::unnecessary_cast
-    )]
-    use super::*;
-    // use crate::common::*;
-    use std::ffi::CString;
-    use std::ptr;
-
-    #[test]
-    fn test_equal_strings() {
-        assert_eq!(strncmp("hello", "hello", 5), 0);
-    }
-
-    #[test]
-    fn test_different_strings() {
-        assert!(strncmp("apple", "banana", 5) < 0);
-        assert!(strncmp("banana", "apple", 5) > 0);
-    }
-
-    #[test]
-    fn test_partial_comparison() {
-        assert_eq!(strncmp("hello", "hello world", 5), 0);
-        assert!(strncmp("apple", "application", 3) < 0);
-    }
-
-    #[test]
-    fn test_zero_length() {
-        assert_eq!(strncmp("any", "string", 0), 0);
-    }
-
-    #[test]
-    fn test_unicode_strings() {
-        assert_eq!(strncmp("中文", "中文", 2), 0);
-        assert!(strncmp("中文", "英文", 1) != 0);
-    }
-
-    #[test]
-    fn test_n_greater_than_length() {
-        assert_eq!(strncmp("short", "short", 10), 0);
-        assert!(strncmp("short", "longer", 10) < 0);
-    }
-
-    #[test]
-    fn test_option_to_ptr_with_some() {
-        fn dummy_prompter(
-            _prompts: *mut lu_prompt,
-            _count: i32,
-            _callback_data: *mut c_void,
-            _error: *mut Option<lu_error>,
-        ) -> bool {
-            false
-        }
-
-        let context = lu_context {
-            scache: ptr::null_mut(),
-            auth_name: ptr::null_mut(),
-            auth_type: lu_entity_type::lu_invalid,
-            config: ptr::null_mut(),
-            prompter: dummy_prompter,
-            prompter_data: ptr::null_mut(),
-            module_names: ptr::null_mut(),
-            create_module_names: ptr::null_mut(),
-            modules: ptr::null_mut(),
-        };
-
-        let ptr = option_to_ptr(Some(context));
-        assert!(!ptr.is_null());
-        unsafe { Box::from_raw(ptr) }; // 回收内存
-    }
-
-    #[test]
-    fn test_option_to_ptr_with_none() {
-        let ptr = option_to_ptr(None);
-        assert!(ptr.is_null());
-    }
-
-    #[test]
-    fn test_ptr_validity_after_conversion() {
-        fn dummy_prompter(
-            _prompts: *mut lu_prompt,
-            _count: i32,
-            _callback_data: *mut c_void,
-            _error: *mut Option<lu_error>,
-        ) -> bool {
-            false
-        }
-
-        let context = lu_context {
-            scache: ptr::null_mut(),
-            auth_name: ptr::null_mut(),
-            auth_type: lu_entity_type::lu_invalid,
-            config: ptr::null_mut(),
-            prompter: dummy_prompter,
-            prompter_data: ptr::null_mut(),
-            module_names: ptr::null_mut(),
-            create_module_names: ptr::null_mut(),
-            modules: ptr::null_mut(),
-        };
-
-        let ptr = option_to_ptr(Some(context));
-        unsafe {
-            assert_eq!((*ptr).auth_type, lu_entity_type::lu_invalid);
-            Box::from_raw(ptr); // 回收内存
-        }
-    }
-
-    #[test]
-    fn test_check_error_with_null() {
-        assert!(check_error(None).is_ok());
-    }
 
     #[test]
     fn test_pwdb_lock_password_success() {
@@ -1360,6 +1264,702 @@ mod tests {
 
             assert_eq!(pwdb_lock_password(username_test.as_ptr()), 1);
             Box::from_raw(mock_ctx); // 清理内存
+        }
+    }
+
+    #[test]
+    fn test_pwdb_lock_password_with_error() {
+        let username_test = CString::new("erroruser").unwrap();
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+
+        unsafe {
+            // 模拟错误情况
+            let mock_ctx = Box::into_raw(Box::new(lu_context {
+                scache: ptr::null_mut(),
+                auth_name: ptr::null_mut(),
+                auth_type: lu_entity_type::lu_user,
+                config: ptr::null_mut(),
+                prompter: dummy_prompter,
+                prompter_data: ptr::null_mut(),
+                module_names: ptr::null_mut(),
+                create_module_names: ptr::null_mut(),
+                modules: ptr::null_mut(),
+            }));
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_lock_password(username_test.as_ptr()), 1);
+            Box::from_raw(mock_ctx); // 清理内存
+        }
+    }
+
+    #[test]
+    fn test_pwdb_lock_password_auto_startup() {
+        let username_test = CString::new("newuser").unwrap();
+        set_libuser(None); // 确保没有上下文
+
+        // unsafe {
+        assert_eq!(pwdb_lock_password(username_test.as_ptr()), 1);
+        // }
+    }
+
+    #[test]
+    fn test_pwdb_unlock_password_success() {
+        let username_test = CString::new("testuser").unwrap();
+        unsafe {
+            // 模拟成功解锁
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_unlock_password(username_test.as_ptr(), 0), 0);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_unlock_password_empty_warning() {
+        let username_test = CString::new("emptyuser").unwrap();
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_unlock_password(username_test.as_ptr(), 0), -2);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_unlock_password_force() {
+        let username_test = CString::new("forceuser").unwrap();
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_unlock_password(username_test.as_ptr(), 1), 0);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_unlock_password_lookup_failure() {
+        let username_test = CString::new("nonexist").unwrap();
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_unlock_password(username_test.as_ptr(), 0), 1);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_unlock_password_auto_startup() {
+        let username_test = CString::new("newuser").unwrap();
+        set_libuser(None);
+
+        // unsafe {
+        assert_eq!(pwdb_unlock_password(username_test.as_ptr(), 0), 1);
+        // }
+    }
+
+    unsafe fn create_mock_context() -> *mut lu_context {
+        fn dummy_prompter(
+            _prompts: *mut lu_prompt,
+            _count: i32,
+            _callback_data: *mut c_void,
+            _error: *mut Option<lu_error>,
+        ) -> bool {
+            false
+        }
+
+        Box::into_raw(Box::new(lu_context {
+            scache: ptr::null_mut(),
+            auth_name: ptr::null_mut(),
+            auth_type: lu_entity_type::lu_user,
+            config: ptr::null_mut(),
+            prompter: dummy_prompter,
+            prompter_data: ptr::null_mut(),
+            module_names: ptr::null_mut(),
+            create_module_names: ptr::null_mut(),
+            modules: ptr::null_mut(),
+        }))
+    }
+
+    #[test]
+    fn test_pwdb_clear_password_success() {
+        let username_test = CString::new("testuser").unwrap();
+        unsafe {
+            // 模拟成功清除密码
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_clear_password(username_test.as_ptr()), 0);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_clear_password_locked_account() {
+        let username_test = CString::new("lockeduser").unwrap();
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_clear_password(username_test.as_ptr()), 0);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_clear_password_lookup_failure() {
+        let username_test = CString::new("nonexist").unwrap();
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_clear_password(username_test.as_ptr()), 1);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_clear_password_remove_failure() {
+        let username_test = CString::new("failuser").unwrap();
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_clear_password(username_test.as_ptr()), 1);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_clear_password_auto_startup() {
+        let username_test = CString::new("newuser").unwrap();
+        set_libuser(None);
+
+        // unsafe {
+        assert_eq!(pwdb_clear_password(username_test.as_ptr()), 1);
+        // }
+    }
+
+    #[test]
+    fn test_ent_value_int64_from_string() {
+        let attr = CString::new("test_attr").unwrap();
+        unsafe {
+            // 模拟字符串类型值
+            let mock_ent = create_mock_ent(
+                Some("123"), // password
+                None,        // username_test
+                None,        // last_change
+                None,        // min
+                None,        // max
+                None,        // warn
+                None,        // inact
+            );
+            assert_eq!(ent_value_int64(mock_ent, attr.as_ptr()), 123);
+            free_mock_ent(mock_ent);
+        }
+    }
+
+    #[test]
+    fn test_ent_value_int64_from_long() {
+        let attr = CString::new("test_attr").unwrap();
+        unsafe {
+            // 模拟long类型值
+            let mock_ent = create_mock_ent(
+                None,      // password
+                None,      // username_test
+                None,      // last_change
+                Some(456), // min (using 456 to match expected test value)
+                None,      // max
+                None,      // warn
+                None,      // inact
+            );
+            assert_eq!(ent_value_int64(mock_ent, attr.as_ptr()), 456);
+            free_mock_ent(mock_ent);
+        }
+    }
+
+    #[test]
+    fn test_ent_value_int64_from_int64() {
+        let attr = CString::new("test_attr").unwrap();
+        unsafe {
+            // 模拟int64类型值
+            let mock_ent = create_mock_ent(
+                None,      // password
+                None,      // username_test
+                None,      // last_change
+                None,      // min
+                None,      // max
+                None,      // warn
+                Some(789), // inact (using 789 to match expected test value)
+            );
+            assert_eq!(ent_value_int64(mock_ent, attr.as_ptr()), 789);
+            free_mock_ent(mock_ent);
+        }
+    }
+
+    #[test]
+    fn test_ent_value_int64_invalid_string() {
+        let attr = CString::new("test_attr").unwrap();
+        unsafe {
+            // 模拟无效字符串值
+            let mock_ent = create_mock_ent(
+                Some("abc"), // password
+                None,        // username_test
+                None,        // last_change
+                None,        // min
+                None,        // max
+                None,        // warn
+                None,        // inact
+            );
+            assert_eq!(ent_value_int64(mock_ent, attr.as_ptr()), -1);
+            free_mock_ent(mock_ent);
+        }
+    }
+
+    #[test]
+    fn test_ent_value_int64_null_values() {
+        let attr = CString::new("test_attr").unwrap();
+        // unsafe {
+        // 模拟空值情况
+        let mock_ent = ptr::null_mut();
+        assert_eq!(ent_value_int64(mock_ent, attr.as_ptr()), -1);
+        // }
+    }
+
+    unsafe fn free_mock_ent(ent: *mut lu_ent) {
+        if !ent.is_null() {
+            Box::from_raw(ent);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_display_status_valid_user() {
+        let username_test = CString::new("testuser").unwrap();
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent = create_mock_ent(
+                Some("password"),
+                Some("testuser"),
+                Some(0),     // shadowLastChange
+                Some(0),     // shadowMin
+                Some(99999), // shadowMax
+                Some(7),     // shadowWarning
+                Some(-1),    // shadowInactive
+            );
+
+            assert_eq!(pwdb_display_status(username_test.as_ptr()), 0);
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_display_status_locked_password() {
+        let username_test = CString::new("lockeduser").unwrap();
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent = create_mock_ent(
+                Some("!password"),
+                Some("lockeduser"),
+                Some(0),
+                Some(0),
+                Some(99999),
+                Some(7),
+                Some(-1),
+            );
+
+            assert_eq!(pwdb_display_status(username_test.as_ptr()), 0);
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_display_status_empty_password() {
+        let username_test = CString::new("emptyuser").unwrap();
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent =
+                create_mock_ent(Some(""), Some("emptyuser"), None, None, None, None, None);
+
+            assert_eq!(pwdb_display_status(username_test.as_ptr()), 0);
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_display_status_unknown_user() {
+        let username_test = CString::new("nonexist").unwrap();
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_display_status(username_test.as_ptr()), 2);
+
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    unsafe fn create_mock_ent(
+        password: Option<&str>,
+        username_test: Option<&str>,
+        last_change: Option<i64>,
+        min: Option<i64>,
+        max: Option<i64>,
+        warn: Option<i64>,
+        inact: Option<i64>,
+    ) -> *mut lu_ent {
+        let ent = Box::into_raw(Box::new(lu_ent {
+            magic: 0xDEADBEEF, // 魔数标识
+            entity_type: lu_entity_type::lu_user,
+            cache: ptr::null_mut(),
+            current: ptr::null_mut(),
+            pending: ptr::null_mut(),
+            modules: ptr::null_mut(),
+        }));
+
+        // 设置密码字段
+        if let Some(pwd) = password {
+            lu_ent_set_string(
+                ent,
+                CString::new(LU_SHADOWPASSWORD).unwrap().as_ptr(),
+                CString::new(pwd).unwrap().as_ptr(),
+            );
+        }
+
+        // 设置用户名
+        if let Some(name) = username_test {
+            lu_ent_set_string(
+                ent,
+                CString::new(LU_USERNAME).unwrap().as_ptr(),
+                CString::new(name).unwrap().as_ptr(),
+            );
+        }
+
+        // 设置密码老化相关字段
+        if let Some(lc) = last_change {
+            lu_ent_set_long(ent, CString::new(LU_SHADOWLASTCHANGE).unwrap().as_ptr(), lc);
+        }
+        if let Some(m) = min {
+            lu_ent_set_long(ent, CString::new(LU_SHADOWMIN).unwrap().as_ptr(), m);
+        }
+        if let Some(m) = max {
+            lu_ent_set_long(ent, CString::new(LU_SHADOWMAX).unwrap().as_ptr(), m);
+        }
+        if let Some(w) = warn {
+            lu_ent_set_long(ent, CString::new(LU_SHADOWWARNING).unwrap().as_ptr(), w);
+        }
+        if let Some(i) = inact {
+            lu_ent_set_long(ent, CString::new(LU_SHADOWINACTIVE).unwrap().as_ptr(), i);
+        }
+
+        ent
+    }
+
+    #[test]
+    fn test_pwdb_update_gecos_success() {
+        let username_test = CString::new("testuser").unwrap();
+        let gecos = CString::new("Test User").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent = create_mock_ent(
+                None, // password
+                None, // username_test
+                None, // last_change
+                None, // min
+                None, // max
+                None, // warn
+                None, // inact
+            );
+
+            assert_eq!(pwdb_update_gecos(username_test.as_ptr(), gecos.as_ptr()), 0);
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_update_gecos_lookup_failure() {
+        let username_test = CString::new("nonexist").unwrap();
+        let gecos = CString::new("Test User").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_update_gecos(username_test.as_ptr(), gecos.as_ptr()), 1);
+
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_update_gecos_modify_failure() {
+        let username_test = CString::new("failuser").unwrap();
+        let gecos = CString::new("Test User").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent = create_mock_ent(
+                None, // password
+                None, // username_test
+                None, // last_change
+                None, // min
+                None, // max
+                None, // warn
+                None, // inact
+            );
+
+            assert_eq!(pwdb_update_gecos(username_test.as_ptr(), gecos.as_ptr()), 1);
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_update_gecos_empty_gecos() {
+        let username_test = CString::new("testuser").unwrap();
+        let gecos = CString::new("").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent = create_mock_ent(
+                None, // password
+                None, // username_test
+                None, // last_change
+                None, // min
+                None, // max
+                None, // warn
+                None, // inact
+            );
+
+            assert_eq!(pwdb_update_gecos(username_test.as_ptr(), gecos.as_ptr()), 0);
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_update_shell_success() {
+        let username_test = CString::new("testuser").unwrap();
+        let shell = CString::new("/bin/bash").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent = create_mock_ent(
+                None, // password
+                None, // username_test
+                None, // last_change
+                None, // min
+                None, // max
+                None, // warn
+                None, // inact
+            );
+
+            assert_eq!(pwdb_update_shell(username_test.as_ptr(), shell.as_ptr()), 0);
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_update_shell_lookup_failure() {
+        let username_test = CString::new("nonexist").unwrap();
+        let shell = CString::new("/bin/bash").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(pwdb_update_shell(username_test.as_ptr(), shell.as_ptr()), 1);
+
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_update_shell_modify_failure() {
+        let username_test = CString::new("failuser").unwrap();
+        let shell = CString::new("/bin/bash").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent = create_mock_ent(
+                None, // password
+                None, // username_test
+                None, // last_change
+                None, // min
+                None, // max
+                None, // warn
+                None, // inact
+            );
+
+            assert_eq!(pwdb_update_shell(username_test.as_ptr(), shell.as_ptr()), 1);
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_update_shell_empty_shell() {
+        let username_test = CString::new("testuser").unwrap();
+        let shell = CString::new("").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent = create_mock_ent(
+                None, // password
+                None, // username_test
+                None, // last_change
+                None, // min
+                None, // max
+                None, // warn
+                None, // inact
+            );
+
+            assert_eq!(pwdb_update_shell(username_test.as_ptr(), shell.as_ptr()), 0);
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_update_aging_success() {
+        let username_test = CString::new("testuser").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent = create_mock_ent(
+                None, // password
+                None, // username_test
+                None, // last_change
+                None, // min
+                None, // max
+                None, // warn
+                None, // inact
+            );
+
+            assert_eq!(
+                pwdb_update_aging(username_test.as_ptr(), 0, 99999, 7, -1, 0),
+                0
+            );
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_update_aging_no_aging_support() {
+        let username_test = CString::new("noaging").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent = create_mock_ent(
+                None, // password
+                None, // username_test
+                None, // last_change
+                None, // min
+                None, // max
+                None, // warn
+                None, // inact
+            );
+
+            assert_eq!(
+                pwdb_update_aging(username_test.as_ptr(), 0, 99999, 7, -1, 0),
+                1
+            );
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_update_aging_partial_update() {
+        let username_test = CString::new("partial").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            let mock_ent = create_mock_ent(
+                None, // password
+                None, // username_test
+                None, // last_change
+                None, // min
+                None, // max
+                None, // warn
+                None, // inact
+            );
+
+            assert_eq!(
+                pwdb_update_aging(username_test.as_ptr(), -2, 99999, -2, -1, 0),
+                0
+            );
+
+            free_mock_ent(mock_ent);
+            Box::from_raw(mock_ctx);
+        }
+    }
+
+    #[test]
+    fn test_pwdb_update_aging_lookup_failure() {
+        let username_test = CString::new("nonexist").unwrap();
+
+        unsafe {
+            let mock_ctx = create_mock_context();
+            set_libuser(Some((*mock_ctx).clone()));
+
+            assert_eq!(
+                pwdb_update_aging(username_test.as_ptr(), 0, 99999, 7, -1, 0),
+                1
+            );
+
+            Box::from_raw(mock_ctx);
         }
     }
 }
