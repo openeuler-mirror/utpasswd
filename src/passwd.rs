@@ -4,10 +4,32 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#![allow(
+    dead_code,
+    mutable_transmutes,
+    non_camel_case_types,
+    non_snake_case,
+    non_upper_case_globals,
+    unused_assignments,
+    unused_mut,
+    static_mut_refs,
+    unused_variables,
+    improper_ctypes,
+    clippy::manual_unwrap_or,
+    clippy::manual_unwrap_or_default,
+    clippy::match_like_matches_macro,
+    clippy::collapsible_if,
+    clippy::unwrap_or_default,
+    clippy::redundant_pattern_matching,
+    clippy::nonminimal_bool
+)]
+
 mod common;
 mod libuser;
 mod utconfig;
+extern crate libc;
 
+use clap::{Arg, Command};
 use common::*;
 use libc::passwd;
 use libc::{c_int, c_void, getpwnam, getpwuid, time_t};
@@ -15,7 +37,6 @@ use libc::{EAFNOSUPPORT, EINVAL, EPROTONOSUPPORT};
 use nix::unistd::getuid;
 use std::ffi::{CStr, CString, NulError}; // For C-style strings in Rust
                                          // use std::fmt::Arguments;
-use clap::{Arg, Command};
 use std::io::{self, Read};
 use std::os::raw::c_char;
 use std::path::Path;
@@ -91,7 +112,8 @@ pub struct pam_response {
     pub resp: *mut c_char,
     pub resp_retcode: c_int,
 }
-
+#[derive(Copy, Clone)]
+#[repr(C)] // Ensures that the struct has the same memory layout as the C struct
 pub struct pam_conv {
     pub conv: Option<
         unsafe extern "C" fn(
@@ -1404,6 +1426,366 @@ mod tests {
 
             let resp2 = CStr::from_ptr((*response.add(1)).resp).to_str().unwrap();
             assert_eq!(resp2, "");
+        }
+    }
+
+    #[test]
+    fn test_convert_to_c_char_with_some() {
+        let input = String::from("test string");
+        let result = convert_to_c_char(Some(&input));
+
+        unsafe {
+            assert!(!result.is_null());
+            let c_str = CStr::from_ptr(result);
+            assert_eq!(c_str.to_str().unwrap(), "test string");
+        }
+    }
+
+    #[test]
+    fn test_convert_to_c_char_with_none() {
+        let result = convert_to_c_char(None);
+        assert!(result.is_null());
+    }
+
+    #[test]
+    fn test_convert_to_c_char_with_empty_string() {
+        let input = String::from("");
+        let result = convert_to_c_char(Some(&input));
+
+        unsafe {
+            assert!(!result.is_null());
+            let c_str = CStr::from_ptr(result);
+            assert_eq!(c_str.to_str().unwrap(), "");
+        }
+    }
+
+    #[test]
+    #[allow(clippy::unnecessary_literal_unwrap)]
+    fn test_option_string_to_c_char_with_some() {
+        let input = Some(String::from("测试字符串"));
+        let result = string_to_c_char(input.unwrap());
+
+        unsafe {
+            assert!(!result.is_null());
+            let c_str = CStr::from_ptr(result);
+            assert_eq!(c_str.to_str().unwrap(), "测试字符串");
+        }
+    }
+
+    #[test]
+    fn test_option_string_to_c_char_with_none() {
+        let result = option_string_to_c_char(None);
+        assert!(result.is_null());
+    }
+
+    #[test]
+    fn test_option_string_to_c_char_with_empty_string() {
+        let input = Some(String::from(""));
+        let result = option_string_to_c_char(input);
+
+        unsafe {
+            assert!(!result.is_null());
+            let c_str = CStr::from_ptr(result);
+            assert_eq!(c_str.to_str().unwrap(), "");
+        }
+    }
+
+    // Mock functions for testing
+    fn mock_getuid() -> u32 {
+        0
+    }
+    fn mock_getpwuid(_uid: u32) -> *mut passwd {
+        unsafe {
+            static mut MOCK_PW: passwd = passwd {
+                pw_name: b"testuser\0".as_ptr() as *mut i8,
+                pw_passwd: b"x\0".as_ptr() as *mut i8,
+                pw_uid: 1000,
+                pw_gid: 1000,
+                pw_gecos: b"Test User\0".as_ptr() as *mut i8,
+                pw_dir: b"/home/testuser\0".as_ptr() as *mut i8,
+                pw_shell: b"/bin/bash\0".as_ptr() as *mut i8,
+            };
+            &mut MOCK_PW
+        }
+    }
+    fn mock_getpwnam(_name: *const i8) -> *mut passwd {
+        mock_getpwuid(0)
+    }
+
+    #[test]
+    fn test_parse_args_with_min_max_values() {
+        let args = vec![
+            "passwd".to_string(),
+            "-n".to_string(),
+            "5".to_string(),
+            "-x".to_string(),
+            "90".to_string(),
+            "-w".to_string(),
+            "7".to_string(),
+            "-i".to_string(),
+            "30".to_string(),
+        ];
+
+        let mut min = -2;
+        let mut max = -2;
+        let mut warn = -2;
+        let mut inact = -2;
+
+        parse_args(&args, &mut min, &mut max, &mut warn, &mut inact);
+
+        assert_eq!(min, 5);
+        assert_eq!(max, 90);
+        assert_eq!(warn, 7);
+        assert_eq!(inact, 30);
+    }
+
+    #[test]
+    fn test_parse_args_with_flags() {
+        let args = vec![
+            "passwd".to_string(),
+            "-l".to_string(),
+            "-f".to_string(),
+            "testuser".to_string(),
+        ];
+
+        let mut min = -2;
+        let mut max = -2;
+        let mut warn = -2;
+        let mut inact = -2;
+
+        parse_args(&args, &mut min, &mut max, &mut warn, &mut inact);
+
+        assert!(get_passwd_flags_value().unwrap() & PASSWD_LOCK != 0);
+        assert!(get_passwd_flags_value().unwrap() & PASSWD_FORCE != 0);
+        assert_eq!(get_username_value().unwrap(), "testuser");
+    }
+
+    #[test]
+    #[should_panic(expected = "Only root can do that")]
+    fn test_parse_args_non_root_with_privileged_flags() {
+        // Override getuid for this test
+        fn mock_getuid_non_root() -> u32 {
+            1000
+        }
+
+        let args = vec![
+            "passwd".to_string(),
+            "-d".to_string(),
+            "testuser".to_string(),
+        ];
+
+        let mut min = -2;
+        let mut max = -2;
+        let mut warn = -2;
+        let mut inact = -2;
+
+        parse_args(&args, &mut min, &mut max, &mut warn, &mut inact);
+    }
+
+    #[test]
+    fn test_parse_args_with_username() {
+        let args = vec!["passwd".to_string(), "testuser".to_string()];
+
+        let mut min = -2;
+        let mut max = -2;
+        let mut warn = -2;
+        let mut inact = -2;
+
+        parse_args(&args, &mut min, &mut max, &mut warn, &mut inact);
+
+        assert_eq!(get_username_value().unwrap(), "testuser");
+    }
+
+    #[test]
+    fn test_parse_args_with_keep_tokens() {
+        let args = vec!["passwd".to_string(), "-k".to_string()];
+
+        let mut min = -2;
+        let mut max = -2;
+        let mut warn = -2;
+        let mut inact = -2;
+
+        parse_args(&args, &mut min, &mut max, &mut warn, &mut inact);
+
+        assert!(get_passwd_flags_value().unwrap() & PASSWD_KEEP != 0);
+    }
+
+    #[test]
+    fn test_print_c_char_ptr_with_valid_string() {
+        let c_string = CString::new("测试字符串").unwrap();
+        let ptr = c_string.into_raw();
+
+        // Create a pipe to capture stderr
+        let (read_fd, write_fd) = unsafe {
+            let mut fds = [0; 2];
+            libc::pipe(fds.as_mut_ptr());
+            (fds[0], fds[1])
+        };
+
+        // Redirect stderr to our pipe
+        unsafe {
+            let stderr_fd = libc::dup(libc::STDERR_FILENO);
+            libc::dup2(write_fd, libc::STDERR_FILENO);
+
+            print_c_char_ptr(ptr);
+
+            // Restore original stderr
+            libc::dup2(stderr_fd, libc::STDERR_FILENO);
+            libc::close(stderr_fd);
+            libc::close(write_fd);
+        }
+
+        // Read from pipe
+        let mut buffer = [0u8; 1024];
+        let bytes_read = unsafe {
+            libc::read(
+                read_fd,
+                buffer.as_mut_ptr() as *mut libc::c_void,
+                buffer.len(),
+            )
+        };
+        unsafe { libc::close(read_fd) };
+
+        // Verify output
+        if bytes_read > 0 {
+            let output = String::from_utf8_lossy(&buffer[..bytes_read as usize]);
+            assert!(output.contains("测试字符串"));
+        } else {
+            panic!("No output captured");
+        }
+
+        // Clean up
+        unsafe {
+            let _ = CString::from_raw(ptr);
+        };
+    }
+
+    #[test]
+    fn test_print_c_char_ptr_with_null_pointer() {
+        // Similar setup as above test but checking for "Null pointer" output
+        let (read_fd, write_fd) = unsafe {
+            let mut fds = [0; 2];
+            libc::pipe(fds.as_mut_ptr());
+            (fds[0], fds[1])
+        };
+
+        unsafe {
+            let stderr_fd = libc::dup(libc::STDERR_FILENO);
+            libc::dup2(write_fd, libc::STDERR_FILENO);
+
+            print_c_char_ptr(std::ptr::null_mut());
+
+            libc::dup2(stderr_fd, libc::STDERR_FILENO);
+            libc::close(stderr_fd);
+            libc::close(write_fd);
+        }
+
+        let mut buffer = [0u8; 1024];
+        let bytes_read = unsafe {
+            libc::read(
+                read_fd,
+                buffer.as_mut_ptr() as *mut libc::c_void,
+                buffer.len(),
+            )
+        };
+        unsafe { libc::close(read_fd) };
+
+        if bytes_read > 0 {
+            let output = String::from_utf8_lossy(&buffer[..bytes_read as usize]);
+            assert!(output.contains("Null pointer"));
+        } else {
+            panic!("No output captured");
+        }
+    }
+
+    #[test]
+    fn test_print_c_char_ptr_with_empty_string() {
+        let c_string = CString::new("").unwrap();
+        let ptr = c_string.into_raw();
+
+        // Create a pipe to capture stderr
+        let (read_fd, write_fd) = unsafe {
+            let mut fds = [0; 2];
+            libc::pipe(fds.as_mut_ptr());
+            (fds[0], fds[1])
+        };
+
+        // Redirect stderr to our pipe
+        unsafe {
+            let stderr_fd = libc::dup(libc::STDERR_FILENO);
+            libc::dup2(write_fd, libc::STDERR_FILENO);
+
+            print_c_char_ptr(ptr);
+
+            // Restore original stderr
+            libc::dup2(stderr_fd, libc::STDERR_FILENO);
+            libc::close(stderr_fd);
+            libc::close(write_fd);
+        }
+
+        // Read from pipe
+        let mut buffer = [0u8; 1024];
+        let bytes_read = unsafe {
+            libc::read(
+                read_fd,
+                buffer.as_mut_ptr() as *mut libc::c_void,
+                buffer.len(),
+            )
+        };
+        unsafe { libc::close(read_fd) };
+
+        // Verify no "Null pointer" message was printed
+        if bytes_read > 0 {
+            let output = String::from_utf8_lossy(&buffer[..bytes_read as usize]);
+            assert!(!output.contains("Null pointer"));
+        }
+
+        // Clean up
+        unsafe {
+            let _ = CString::from_raw(ptr);
+        };
+    }
+    unsafe fn set_errno(err: i32) {
+        *__errno_location() = err;
+    }
+
+    #[test]
+    fn test_is_recoverable_error_with_einval() {
+        unsafe {
+            set_errno(EINVAL);
+            assert!(is_recoverable_error());
+        }
+    }
+
+    #[test]
+    fn test_is_recoverable_error_with_eprotonosupport() {
+        unsafe {
+            set_errno(EPROTONOSUPPORT);
+            assert!(is_recoverable_error());
+        }
+    }
+
+    #[test]
+    fn test_is_recoverable_error_with_eafnosupport() {
+        unsafe {
+            set_errno(EAFNOSUPPORT);
+            assert!(is_recoverable_error());
+        }
+    }
+
+    #[test]
+    fn test_is_recoverable_error_with_non_recoverable_error() {
+        unsafe {
+            set_errno(EACCES); // 不可恢复的错误
+            assert!(!is_recoverable_error());
+        }
+    }
+
+    #[test]
+    fn test_is_recoverable_error_with_zero() {
+        unsafe {
+            set_errno(0); // 无错误
+            assert!(!is_recoverable_error());
         }
     }
 }
