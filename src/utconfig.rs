@@ -106,3 +106,165 @@ pub mod utconfig {
     // Define to `unsigned int` if <sys/types.h> does not define `size_t`
     // pub const SIZE_T_IS_UNSIGNED_INT: bool = false; // Equivalent to `#undef size_t` in C
 }
+
+#[cfg(test)]
+mod tests {
+    use super::utconfig::*;
+
+    #[test]
+    fn test_package_metadata_constants() {
+        assert_eq!(PACKAGE_NAME, "passwd");
+        assert_eq!(PACKAGE_VERSION, "0.80");
+        assert_eq!(PACKAGE_STRING, "passwd 0.80");
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_feature_flags_enabled() {
+        assert!(ENABLE_NLS, "ENABLE_NLS should default to true");
+        assert!(WITH_SELINUX, "WITH_SELINUX should default to true");
+        assert!(WITH_AUDIT, "WITH_AUDIT should default to true");
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_standard_headers_available() {
+        assert!(HAVE_STDINT_H);
+        assert!(HAVE_STDLIB_H);
+        assert!(HAVE_STRING_H);
+        assert!(STDC_HEADERS);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_have_alloca_constant() {
+        assert!(HAVE_ALLOCA);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_have_alloca_h_constant() {
+        assert!(HAVE_ALLOCA_H);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_have_dcgettext_constant() {
+        assert!(HAVE_DCGETTEXT);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_have_gettext_constant() {
+        assert!(HAVE_GETTEXT);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_have_inttypes_h_constant() {
+        assert!(HAVE_INTTYPES_H);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_have_memory_h_constant() {
+        assert!(HAVE_MEMORY_H);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_have_strings_h_constant() {
+        assert!(HAVE_STRINGS_H);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_have_sys_stat_h_constant() {
+        assert!(HAVE_SYS_STAT_H);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_have_sys_types_h_constant() {
+        assert!(HAVE_SYS_TYPES_H);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_have_unistd_h_constant() {
+        assert!(HAVE_UNISTD_H);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_all_source_default_true() {
+        assert!(_ALL_SOURCE);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_gnu_source_default_true() {
+        assert!(_GNU_SOURCE);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_posix_pthread_semantics_default_true() {
+        assert!(_POSIX_PTHREAD_SEMANTICS);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_tandem_source_default_true() {
+        assert!(_TANDEM_SOURCE);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_extensions_default_true() {
+        assert!(__EXTENSIONS__);
+    }
+
+    #[test]
+    #[allow(clippy::const_is_empty)]
+    fn test_package_bugreport_is_empty() {
+        assert!(PACKAGE_BUGREPORT.is_empty());
+    }
+
+    #[test]
+    #[allow(clippy::const_is_empty)]
+    fn test_package_url_is_empty() {
+        assert!(PACKAGE_URL.is_empty());
+    }
+
+    #[test]
+    fn test_package_tarnname_matches() {
+        assert_eq!(PACKAGE_TARNAME, "passwd");
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_enable_nls_true() {
+        assert!(ENABLE_NLS);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_with_selinux_true() {
+        assert!(WITH_SELINUX);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn test_with_audit_true() {
+        assert!(WITH_AUDIT);
+    }
+
+    #[test]
+    fn test_standard_headers_match_package_string() {
+        assert_eq!(
+            PACKAGE_STRING,
+            format!("{} {}", PACKAGE_NAME, PACKAGE_VERSION)
+        );
+    }
+}
